@@ -60,6 +60,23 @@ pub fn product_name(path: &str) -> Option<String> {
     }
 }
 
+/// What an interface is for and how large its reports are, for problem reports. Sends nothing.
+pub fn describe(path: &str) -> Option<String> {
+    let part = path.to_lowercase();
+    let part = part.split('#').nth(1).map(|p| p.split('&').skip(2).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    unsafe {
+        let handle = open_file(path, 0, FILE_FLAGS_AND_ATTRIBUTES(0))?;
+        let mut pp = PHIDP_PREPARSED_DATA::default();
+        let mut caps = HIDP_CAPS::default();
+        let ok = HidD_GetPreparsedData(handle, &mut pp).as_bool() && HidP_GetCaps(pp, &mut caps).is_ok();
+        if ok {
+            let _ = HidD_FreePreparsedData(pp);
+        }
+        let _ = CloseHandle(handle);
+        ok.then(|| format!("{part}: page {:04x} use {:04x}, in {} out {} feature {}", caps.UsagePage, caps.Usage, caps.InputReportByteLength, caps.OutputReportByteLength, caps.FeatureReportByteLength))
+    }
+}
+
 unsafe fn open_file(path: &str, access: u32, flags: FILE_FLAGS_AND_ATTRIBUTES) -> Option<HANDLE> {
     let wide: Vec<u16> = path.encode_utf16().chain([0]).collect();
     unsafe { CreateFileW(PCWSTR(wide.as_ptr()), access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, flags, None).ok() }

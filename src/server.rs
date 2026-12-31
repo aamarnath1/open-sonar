@@ -941,6 +941,18 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             }
             Ok(Reply::Json(json!({ "ok": true })))
         }
+        (Method::Post, ["api", "v1", "report"]) => {
+            // The script next to the exe makes the report and shows it in a window of its own.
+            use std::os::windows::process::CommandExt;
+            let script = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("report.ps1"))).filter(|s| s.exists()).ok_or_else(|| (404, "report.ps1 is not next to open-sonar.exe".to_string()))?;
+            std::process::Command::new("powershell")
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File"])
+                .arg(script)
+                .creation_flags(0x0800_0000) // no console window
+                .spawn()
+                .map_err(|e| (500, format!("could not start the report: {e}")))?;
+            Ok(Reply::Json(json!({ "ok": true })))
+        }
         (Method::Post, ["api", "v1", "reset-routing"]) => {
             log!("reset routing requested ({source})");
             let _ = tx.send(Cmd::Reset);

@@ -56,6 +56,7 @@ fn main() {
         ["watchdog", pid] => return watchdog::run(pid.parse().unwrap_or(0)),
         ["restore-pins"] => return watchdog::restore_pins(),
         ["quit"] => return quit(false),
+        ["check"] => return check(),
         ["quit", "reset"] => return quit(true),
         _ => {}
     }
@@ -70,6 +71,24 @@ fn main() {
         eprintln!("error: {e}");
         std::process::exit(1);
     }
+}
+
+/// Exit code 0 when open-sonar answers within 20 s (the installer asks after starting it).
+fn check() {
+    use std::io::{Read, Write};
+    let port = config::Config::load().unwrap_or_default().port;
+    for _ in 0..40 {
+        if let Ok(mut c) = std::net::TcpStream::connect(("127.0.0.1", port)) {
+            let _ = c.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+            let _ = write!(c, "GET /api/v1/setups HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+            let mut b = [0; 12];
+            if c.read_exact(&mut b).is_ok() && b.ends_with(b"200") {
+                return;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    std::process::exit(1);
 }
 
 /// Quit the open-sonar that is running and wait until its exe can be replaced (used by the installer).

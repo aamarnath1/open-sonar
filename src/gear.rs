@@ -825,6 +825,9 @@ pub fn print() {
         let bat = open(b, &all).map(|h| battery(b, &h));
         println!("  {:04x} {:?}: control interface {}, battery {:?}", b.pid, b.family, if bat.is_some() { "found" } else { "missing" }, bat.flatten());
     }
+    for i in &all {
+        println!("  {:04x} {}", i.pid, hid::describe(&i.path).unwrap_or_else(|| "could not be opened".into()));
+    }
 }
 
 #[cfg(test)]

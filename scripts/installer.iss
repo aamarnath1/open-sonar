@@ -26,6 +26,7 @@ UninstallDisplayName=open-sonar
 DefaultDirName={localappdata}\Programs\open-sonar
 DisableDirPage=yes
 DisableProgramGroupPage=yes
+DisableWelcomePage=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -36,6 +37,13 @@ WizardStyle=modern
 ; open-sonar is stopped below, in its own way: apps have to leave the silent EQ device first.
 CloseApplications=no
 
+[Messages]
+WelcomeLabel1=Welcome to open-sonar
+WelcomeLabel2=The open source alternative to SteelSeries GG and Sonar: a mixer for your apps, EQ, and colors, actuation and screen of Apex keyboards.%n%nVersion {#Version}, public beta. Free, no account, no driver.
+FinishedHeadingLabel=open-sonar is ready
+FinishedLabelNoIcons=It runs next to the clock and opens in your browser. It starts paused and changes nothing until you turn it on at the top right.%n%nSomething does not work? Start menu, "open-sonar - report a problem".
+FinishedLabel=It runs next to the clock and opens in your browser. It starts paused and changes nothing until you turn it on at the top right.%n%nSomething does not work? Start menu, "open-sonar - report a problem".
+
 [Tasks]
 Name: autostart; Description: "Start with Windows"
 
@@ -43,24 +51,54 @@ Name: autostart; Description: "Start with Windows"
 Source: "{#Bin}\open-sonar.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Bin}\open-sonar-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\open-sonar.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "scripts\report.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\open-sonar"; Filename: "{app}\open-sonar.exe"; IconFilename: "{app}\open-sonar.ico"; Comment: "Open the open-sonar mixer"
+Name: "{userprograms}\open-sonar - report a problem"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\report.ps1"""; IconFilename: "{app}\open-sonar.ico"; Comment: "Collects what helps to fix a problem and shows it to you"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "open-sonar"; ValueData: """{app}\open-sonar.exe"""; Flags: uninsdeletevalue; Tasks: autostart
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "open-sonar"; Flags: deletevalue uninsdeletevalue; Tasks: not autostart
-
-[Run]
-Filename: "{app}\open-sonar.exe"; Flags: nowait
 
 [UninstallRun]
 ; Every app goes back to the device it had before open-sonar.
 Filename: "{app}\open-sonar.exe"; Parameters: "quit reset"; Flags: waituntilterminated; RunOnceId: "quit"
 
 [Code]
+procedure InitializeWizard;
+begin
+  CreateOutputMsgPage(wpWelcome, 'This is a beta', 'Thank you for trying it. Please read this first.',
+    'So far open-sonar was tried on one PC, with an Apex Pro TKL Wireless Gen 3 and an Arctis Nova 7 Gen 2. On yours, something may not work yet.' + #13#10#13#10 +
+    'We would love your help: which SteelSeries devices you have, what works, and what does not. The Start menu gets "open-sonar - report a problem". It collects your system specs, what Windows and open-sonar see of your devices, and errors. You read all of it before you send it; nothing is sent by itself.' + #13#10#13#10 +
+    'Good to know:' + #13#10 +
+    '  -  Quit SteelSeries GG while you use open-sonar for a keyboard or headset. Both would drive the same device.' + #13#10 +
+    '  -  Presets and sound effects need Steam installed. Mic processing needs VB-Cable.' + #13#10 +
+    '  -  open-sonar never changes the firmware of your devices.' + #13#10 +
+    '  -  To go back: uninstall it in Windows Settings. Every app returns to the device it had before.');
+end;
+
+{ Start it, and see that it really runs: some antivirus programs remove it, or another program has its port. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if CurStep <> ssPostInstall then
+    exit;
+  WizardForm.StatusLabel.Caption := 'Starting open-sonar and checking that it runs...';
+  Exec(ExpandConstant('{app}\open-sonar.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
+  if Exec(ExpandConstant('{app}\open-sonar-cli.exe'), 'check', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    exit;
+  Log('open-sonar does not answer after the installation');
+  if not WizardSilent then
+    if MsgBox('open-sonar was installed, but it did not start on this PC. Sorry about that!' + #13#10#13#10 +
+      'Shall I collect what helps to fix it? You see the whole report before you send it.', mbConfirmation, MB_YESNO) = IDYES then
+      Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+        '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ExpandConstant('{app}\report.ps1') + '"', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;

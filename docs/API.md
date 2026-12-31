@@ -415,6 +415,11 @@ Quits open-sonar like the tray's Quit (apps leave the silent EQ device first; th
 restart it). Reply: `{"ok": true}`, then the process exits within about 3 s. Used by
 `scripts/install.ps1` to update the installed copy.
 
+### `POST /api/v1/report` (added 2026-12-31)
+
+Opens the problem report in a window of its own (`report.ps1` next to the exe). Nothing is sent. `eq.gaps` in the state
+counts gaps in the sound that could be heard since the start.
+
 ### `POST /api/v1/reset-routing` (stable)
 
 Turns routing off and puts every app back on the device it used before open-sonar moved it.

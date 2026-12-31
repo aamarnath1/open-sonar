@@ -4,7 +4,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [scripts/installer.iss, .github/workflows/release.yml, Cargo.toml, "src/**", "ui/**"]
+    paths: ["scripts/**", .github/workflows/release.yml, Cargo.toml, "src/**", "ui/**"]
 permissions:
   contents: read
 jobs:

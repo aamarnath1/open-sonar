@@ -65,6 +65,7 @@ for ($i = 0; ; $i++) {
 # Console front end for the CLI commands (PowerShell does not wait for or show a GUI exe's output).
 $cli = Join-Path (Split-Path $Exe -Parent) "open-sonar-cli.exe"
 if (Test-Path $cli) { Copy-Item $cli (Join-Path $InstallDir "open-sonar-cli.exe") -Force }
+Copy-Item (Join-Path $repo "scripts\report.ps1") (Join-Path $InstallDir "report.ps1") -Force
 Write-Host "Installed $dest"
 
 # ---- Start menu ----

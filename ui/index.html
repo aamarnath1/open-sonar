@@ -420,6 +420,7 @@ setLook(); prefersLight.onchange = setLook;
       <label class="set"><span><b>Start with Windows</b><small>Runs quietly next to the clock.</small></span><input type="checkbox" class="tg" id="autostart"></label>
       <label class="set"><span><b>Notifications</b><small>Low battery, headset on or off, a device that went missing.</small></span><input type="checkbox" class="tg" id="notifications"></label>
       <div class="set"><span><b>Something wrong?</b><small>Checks everything and says what to do. It changes nothing.</small></span><button id="doctorBtn">Check everything</button></div>
+      <div class="set"><span><b>Report a problem</b><small>Collects what helps to fix it and shows it to you. Nothing is sent until you do it yourself.</small></span><button id="reportBtn">Make a report</button></div>
       <div class="set"><span><b>Undo everything</b><small>Every app goes back to the device it used before, and open-sonar is paused.</small></span><button id="reset">Reset routing</button></div>
       <div class="set"><span><b>Version <span id="version"></span></b><small><a href="https://github.com/aamarnath1/open-sonar" target="_blank" rel="noreferrer">Source and new versions</a> · <a href="https://github.com/aamarnath1/open-sonar/issues/new/choose" target="_blank" rel="noreferrer">Report a device or a bug</a></small></span></div>
     </section>
@@ -1869,6 +1870,10 @@ $("banners").onclick = async e => {
   const to = [body.output && `outputs to ${out.name}`, body.input && `mic to ${inp.name}`].filter(Boolean).join(", ");
   if (!await ask(`Move ${on.map(cap).join(", ")} off Sonar?`, { text: `${cap(to)}. GG and Windows' default devices are not changed. You can pick other devices on each channel afterwards.`, ok: "Move" })) return;
   await act("POST", "/api/v1/leave-sonar", body);
+};
+$("reportBtn").onclick = async () => {
+  const b = $("reportBtn"); b.disabled = true; setText(b, "Collecting…"); setTimeout(() => { b.disabled = false; setText(b, "Make a report"); }, 12000);
+  await api("POST", "/api/v1/report"); // opens a window of its own after some seconds
 };
 $("reset").onclick = async () => {
   if (!await ask("Turn routing off?", { text: "Every app goes back to the device it used before.", ok: "Turn off" })) return;
