@@ -1,0 +1,45 @@
+name: Device report
+description: Your SteelSeries device works, half works, or does not work
+labels: ["device"]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: Device
+      placeholder: Apex Pro TKL 2023
+    validations:
+      required: true
+  - type: textarea
+    id: gear
+    attributes:
+      label: What open-sonar sees
+      description: Paste the result of `& "$env:LOCALAPPDATA\Programs\open-sonar\open-sonar-cli.exe" gear` in PowerShell. It only reads.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware
+      description: Shown in SteelSeries GG, on the device's page. Leave empty if you do not know.
+  - type: dropdown
+    id: link
+    attributes:
+      label: Connected by
+      multiple: true
+      options: [Cable, 2.4 GHz receiver, Bluetooth]
+    validations:
+      required: true
+  - type: textarea
+    id: works
+    attributes:
+      label: What works and what does not
+      description: For example colors, actuation, screen, brightness keys, battery, headset settings. Quit SteelSeries GG first.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines (optional)
+      description: From `%LOCALAPPDATA%\open-sonar\open-sonar.log`. The log names apps you use, so copy only lines with "gear", "screen" or "headset".
+      render: text

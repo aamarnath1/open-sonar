@@ -1,0 +1,95 @@
+# open-sonar
+
+A small Windows audio mixer. It sorts your apps into channels (Game, Chat, Media, Aux, plus Mic) and
+gives each channel its own volume, mute, output device and EQ. It is an open-source, lightweight
+stand-in for SteelSeries Sonar: no driver, no account, one 2 MB exe in the tray.
+
+**Status:** early. It works day to day, but it was tried on only one PC, with an Arctis Nova 7 Gen 2 and an Apex
+Pro TKL Wireless Gen 3. Open work is in [ROADMAP.md](ROADMAP.md) and the issues.
+
+**Have another SteelSeries device?** Your report helps a lot, and needs no code:
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## What it does
+
+- **Channels:** drag an app onto a channel. The channel sets the app's volume and output device.
+- **Fallback device:** if a device disappears (TV off, dongle unplugged), sound moves to another one
+  and moves back when it returns.
+- **EQ per channel:** imports your Sonar profiles, which you can copy and edit. Adds about 40-50 ms.
+- **Mic processing:** noise cancelling, gate, EQ and level control.
+- **Setups:** save every channel's device as "Desk" or "TV" and switch with one click.
+- **Extras:** global hotkeys, lower Media while someone talks, virtual 7.1 for Game.
+- **Arctis Nova 7:** battery, ChatMix dial and headset settings (read-only while GG is running).
+- **Apex keyboards:** key colors, and actuation per key on Apex Pro TKL and Mini boards (quit GG first).
+  Confirmed on the Apex Pro TKL Wireless Gen 3 only: see [docs/GEAR.md](docs/GEAR.md).
+
+## Requirements
+
+| For | You need |
+| --- | --- |
+| The mixer | Windows 11 |
+| EQ and virtual 7.1 | Steam installed (it provides the "Steam Streaming Speakers" device) |
+| Mic processing | [VB-Cable](https://vb-audio.com/Cable/) |
+| Building | [Rust](https://rustup.rs), toolchain `stable-x86_64-pc-windows-gnu` |
+
+## Install
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install.ps1
+```
+
+This builds the app, installs it to `%LOCALAPPDATA%\Programs\open-sonar`, sets it to start with
+Windows and starts it. Run it again to update; your settings stay. To remove it, run
+`scripts\uninstall.ps1` the same way.
+
+## First steps
+
+1. Left-click the tray icon to open the mixer (http://127.0.0.1:47800).
+2. open-sonar starts **read-only** and changes nothing. Click **Read-only** at the top to turn
+   routing on.
+3. Pick a device at the bottom of each channel and drag your apps onto the channels.
+
+**Reset routing** puts every app back where it was. Full guide: [docs/USER-GUIDE.md](docs/USER-GUIDE.md).
+
+## Using it next to SteelSeries GG
+
+Both can run at once, but Sonar is a second mixer. Put open-sonar's channels on real devices, not on
+the "SteelSeries Sonar" ones, or turn Sonar off in GG. To drop GG completely, follow
+[docs/EXIT-GG.md](docs/EXIT-GG.md).
+
+## Something wrong?
+
+Click **Check everything** under Options in the mixer, or run:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\open-sonar\open-sonar-cli.exe" doctor
+```
+
+If an app is silent and open-sonar is not running, run the same command with `restore-pins`.
+
+| File | Where |
+| --- | --- |
+| Settings | `%APPDATA%\open-sonar\config.json` |
+| Log | `%LOCALAPPDATA%\open-sonar\open-sonar.log` |
+
+## Development
+
+```powershell
+cargo build --release
+cargo test
+```
+
+`cargo test` needs no audio devices.
+
+- `src/engine.rs` applies the settings to Windows; `src/pipe.rs` runs the EQ and mic audio.
+- `src/gear.rs` recognizes SteelSeries devices and drives keyboards; `src/hid.rs` is the USB layer.
+- `src/server.rs` is the HTTP API ([docs/API.md](docs/API.md)); `ui/index.html` is the whole mixer page.
+- [docs/DESIGN.md](docs/DESIGN.md) says how it works and why.
+
+If the mixer crashes, a watchdog process restarts it, so stop it with **Quit** in the tray. Set
+`OPEN_SONAR_NO_WATCHDOG=1` to run without the watchdog.
+
+## License
+
+[MIT](LICENSE). Borrowed facts and tables are credited in [THIRD-PARTY.md](THIRD-PARTY.md). open-sonar is not made,
+approved or supported by SteelSeries. It changes settings on your devices at your own risk.

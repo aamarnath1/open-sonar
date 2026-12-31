@@ -1,0 +1,1620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>open-sonar</title>
+<link rel="icon" href="/icon.ico">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#0f1115; --panel:#171a20; --panel2:#1d2129; --line:#2a2f38; --fg:#e9ecf1; --dim:#8d95a3; --faint:#7f8898;
+    --acc:#4f8cff; --accfill:#2f6fe4; --red:#ff4d5e; --redfill:#d03045; --green:#35d07f; --amber:#f5c542;
+    --master:#c9d1dc; --game:#ff8a3d; --chat:#35d07f; --media:#8b7bff; --aux:#f5c542; --mic:#3fc1e0;
+  }
+  * { box-sizing: border-box; }
+  html { scrollbar-gutter: stable; } /* the header stays put when switching pages */
+  body { margin: 0; font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); }
+  main { max-width: 1400px; margin: 0 auto; padding: 18px 22px 40px; }
+  button, select { font: inherit; color: var(--fg); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 5px 9px; }
+  button { cursor: pointer; transition: background .12s, border-color .12s; }
+  button:hover { border-color: #3a414d; background: #232833; }
+  button.on { background: var(--accfill); border-color: var(--accfill); color: #fff; }
+  select { max-width: 100%; }
+  /* dropdowns: the same look for the list as for the button, where the browser can (others keep their own) */
+  @supports (appearance: base-select) {
+    select, ::picker(select) { appearance: base-select; }
+    select { display: inline-flex; align-items: center; gap: 8px; min-height: 0; cursor: pointer; transition: background .12s, border-color .12s; }
+    select:hover:not(:disabled), select:open { border-color: #3a414d; background: #232833; }
+    select::picker-icon { content: ""; flex: none; margin-left: auto; width: 6px; height: 6px; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform .12s; }
+    select:open::picker-icon { transform: translateY(1px) rotate(225deg); }
+    ::picker(select) { margin: 5px 0; padding: 5px; border: 1px solid #3a414d; border-radius: 12px; background: var(--panel2); color: var(--fg); box-shadow: 0 14px 34px #000b; font-size: 13px; max-height: 340px; min-width: max(anchor-size(width), 150px); }
+    option { display: flex; align-items: center; gap: 9px; min-height: 0; padding: 7px 10px; border-radius: 8px; font-weight: 400; }
+    option:hover, option:focus-visible { background: #2c323e; outline: 0; }
+    option:checked { background: color-mix(in srgb, var(--acc) 24%, var(--panel2)); font-weight: 600; }
+    option::checkmark { order: 1; margin-left: auto; color: var(--acc); content: "✓"; }
+    optgroup { padding: 4px 0; color: var(--faint); font-size: 11px; font-weight: 600; } optgroup option { color: var(--fg); font-size: 13px; }
+    .chan option::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--o, var(--faint)); }
+    .chan [value=game] { --o: var(--game); } .chan [value=chat] { --o: var(--chat); } .chan [value=media] { --o: var(--media); } .chan [value=aux] { --o: var(--aux); }
+  }
+  dialog { width: min(420px, 92vw); padding: 20px; border: 1px solid #3a414d; border-radius: 16px; background: var(--panel); color: var(--fg); box-shadow: 0 24px 60px #000c; }
+  dialog::backdrop { background: #000a; }
+  dialog b { font-size: 16px; } dialog p { margin: 8px 0 0; color: var(--dim); font-size: 13px; }
+  dialog input { width: 100%; margin-top: 14px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); color: var(--fg); font: inherit; }
+  dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; } dialog button { padding: 7px 16px; }
+  dialog .go { background: var(--accfill); border-color: var(--accfill); color: #fff; }
+  :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+  /* ---- top bar ---- */
+  header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  header button, .pill { white-space: nowrap; }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: .01em; margin-right: 8px; }
+  .brand span { color: var(--acc); }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--dim); font-size: 13px; }
+  .pill b { color: var(--fg); font-weight: 600; }
+  .pill:empty { display: none; }
+  .switch.on { background: #1d3b2a; border-color: #2f7a4f; color: #7ff0b0; }
+  .switch.off { background: #3a2a12; border-color: #7a5a1f; color: #ffd27a; }
+  .banner { padding: 9px 12px; border-radius: 8px; background: #2a2412; color: #f5d37a; margin-bottom: 10px; font-size: 13px; }
+  .banner.info { background: #14213a; color: #a9c6ff; }
+  .banner.err { background: #2a1414; color: var(--red); }
+  #msg { position: fixed; z-index: 20; left: 50%; bottom: 18px; transform: translateX(-50%); margin: 0; max-width: 90vw; border: 1px solid var(--redfill); }
+  #msg:empty { display: none; }
+  .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--dim); font-size: 13px; margin: 6px 0 12px; }
+  .bar .label { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; color: var(--faint); margin-right: 2px; }
+  .bar button { padding: 3px 9px; font-size: 13px; }
+  .bar [data-del] { margin-left: -6px; padding: 3px 6px; border-color: transparent; background: none; color: var(--faint); }
+  .bar [data-del]:hover { color: var(--red); }
+
+  /* ---- mixer: one lane per channel, one square per app ---- */
+  .mixer { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-flow: dense; gap: 12px; }
+  .lane { --c: var(--acc); display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; min-width: 0;
+          border: 1.5px solid var(--line); border-radius: 16px; background: var(--panel); transition: border-color .12s, background .12s; }
+  .lane.master, .lane.mic { grid-column: 1 / -1; }
+  .lane.master { flex-direction: row; align-items: center; gap: 20px; }
+  .lane.master .vol { flex: 1; }
+  .lane .head { display: flex; align-items: center; gap: 10px; }
+  .lane .head b { font-size: 16px; }
+  .lane .head b::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 9px; border: 2px solid var(--c); border-radius: 50%; }
+  .lane .head .dev { margin-left: auto; min-width: 0; max-width: 220px; }
+  .lane .vol { display: flex; align-items: center; gap: 12px; }
+  .lane .vol .stack { flex: 1; min-width: 0; }
+  .lane .pct { width: 46px; text-align: right; color: var(--dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .lane .mute { font-size: 12px; min-width: 62px; }
+  .lane .mute.muted { background: var(--redfill); border-color: var(--redfill); color: #fff; }
+  .lane .foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: auto; color: var(--dim); font-size: 12px; }
+  .lane .foot select, .lane .foot button { font-size: 12px; padding: 4px 8px; }
+  .lane .foot .profSel { flex: 1 1 100px; min-width: 0; max-width: 180px; }
+  .lane .foot .fb { max-width: 220px; }
+  .lane .pin { opacity: .5; }
+  .lane .pin.on { opacity: 1; border-color: var(--c); }
+  .lane .more[open] { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* level meter: green/amber/red, peak hold line */
+  .vu { position: relative; height: 4px; margin-top: 5px; border-radius: 2px; background: #0b0d10; overflow: hidden; }
+  .vu i { position: absolute; inset: 0; clip-path: inset(0 100% 0 0); background: linear-gradient(to right, #2fbf71 60%, #e7c341 80%, #ff4d5e); transition: clip-path .09s linear; }
+  .vu s { position: absolute; top: 0; bottom: 0; width: 2px; left: 0; background: #fff; opacity: 0; }
+
+  /* sliders filled up to their value */
+  input.fill { --v: 0%; appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 18px; margin: 0; background: none; cursor: pointer; }
+  input.fill::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--c) var(--v), #0b0d10 var(--v)); }
+  input.fill::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--c) var(--v), #0b0d10 var(--v)); }
+  input.fill::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: var(--panel); border: 3px solid var(--c); }
+  input.fill::-moz-range-thumb { box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; background: var(--panel); border: 3px solid var(--c); }
+  .muted-lane input.main { filter: grayscale(1) opacity(.5); }
+
+  /* app squares */
+  .tiles { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 10px; min-height: 136px; border-radius: 12px; }
+  .lane .tiles { flex: 1; }
+  .tiles:empty { min-height: 64px; align-items: center; align-content: center; justify-content: center; border: 1.5px dashed var(--line); }
+  .tiles:empty::before { content: attr(data-empty); color: var(--faint); font-size: 13px; }
+  .tile { position: relative; width: 136px; height: 136px; padding: 12px 10px 8px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+          border: 1.5px solid color-mix(in srgb, var(--c) 45%, var(--line)); border-radius: 14px; background: var(--bg); cursor: grab; user-select: none; transition: border-color .12s, transform .12s; }
+  .tile:hover { border-color: var(--c); }
+  .tile.playing { border-color: var(--c); box-shadow: 0 0 0 1px var(--c); }
+  .tile .ic, .tile .nm { touch-action: none; }
+  .tile .ic { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; }
+  .tile .ic img { width: 36px; height: 36px; pointer-events: none; }
+  .tile .ic span { width: 34px; height: 34px; display: grid; place-items: center; border: 1.5px solid var(--c); border-radius: 9px; color: var(--c); font-weight: 700; font-size: 15px; }
+  .tile .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+  .tile .vu { width: 100%; height: 3px; margin: 0; flex: none; }
+  .tile input.fill::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; border-width: 2px; }
+  .tile input.fill::-webkit-slider-runnable-track { height: 4px; }
+  .tile select { width: 100%; font-size: 11px; padding: 1px 4px; border-color: transparent; background: none; color: var(--dim); cursor: pointer; }
+  .tile select:hover { border-color: var(--line); color: var(--fg); }
+  .tile.idle .ic { opacity: .6; }
+  .tile.dragging { opacity: .3; }
+  .tile.ghost { position: fixed; left: 0; top: 0; z-index: 10; pointer-events: none; transition: none; box-shadow: 0 12px 30px #000a, 0 0 0 1px var(--c); }
+  body.dragging { cursor: grabbing; user-select: none; }
+  body.dragging .lane.out, body.dragging #unassigned { border-style: dashed; border-color: var(--c, var(--faint)); }
+  .lane.drop-on, #unassigned.drop-on { border-style: solid !important; border-color: var(--c) !important; background: color-mix(in srgb, var(--c) 9%, var(--panel)); }
+  .tray { --c: var(--dim); padding: 14px 16px; border: 1.5px solid var(--line); border-radius: 16px; }
+  .tray:empty { min-height: 64px; }
+  #savedApps { padding: 0; min-height: 0; }
+
+  .miss { color: var(--amber); font-size: 12px; }
+  .miss:empty, .note:empty { display: none; }
+  .note { color: var(--dim); font-size: 12px; }
+  .mt { display: flex; gap: 16px; font-size: 11px; color: var(--dim); }
+  .mt[hidden] { display: none; }
+  .mt > div { flex: 1; }
+  .mt .lv { height: 6px; border-radius: 3px; background: #0b0d10; overflow: hidden; margin-top: 2px; }
+  .mt .lv i { display: block; height: 100%; width: 0; background: var(--mic); transition: width .09s linear; }
+  .micTest.on { background: var(--mic); border-color: var(--mic); color: #06232b; }
+  summary { cursor: pointer; }
+  details > summary h2 { display: inline-block; }
+
+  /* ---- sections below ---- */
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--faint); margin: 26px 0 10px; font-weight: 600; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+  input[type=range] { accent-color: var(--acc); vertical-align: middle; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .opt { padding: 12px 14px; color: var(--dim); font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
+  .opt b { color: var(--fg); font-weight: 600; }
+  .hkgrid { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; }
+  .hkgrid input { font: inherit; color: var(--fg); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; width: 150px; }
+  .hkgrid input.bad { border-color: var(--red); }
+  .hsgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+  .hsgrid section { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
+  .hsgrid h4 { margin: 0; color: var(--fg); font-size: 14px; } .hsgrid select { background: var(--panel); } .hsgrid section .vu { height: 8px; margin: 0; border-radius: 4px; }
+  .hsgrid [hidden] { display: none; }
+  .hsgrid label { display: flex; align-items: center; gap: 8px; } .hsgrid label > select, .hsgrid label > input[type=range] { margin-left: auto; } .hsgrid .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .hsgrid input[type=range] { width: 110px; }
+  .hsgrid output { min-width: 2ch; color: var(--fg); }
+
+  /* doctor + try-it */
+  #doctor { padding: 10px 14px; margin-top: 12px; font-size: 13px; }
+  #doctor .d { display: grid; grid-template-columns: 52px 170px 1fr; gap: 2px 10px; }
+  #doctor .s { font-weight: 700; font-size: 11px; letter-spacing: .05em; }
+  .s.pass { color: var(--green); } .s.warn { color: var(--amber); } .s.fail { color: var(--red); } .s.info { color: var(--dim); }
+  #try { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 1px; background: var(--line); overflow: hidden; }
+  .trial { background: var(--panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .trial .t { display: flex; align-items: center; gap: 8px; }
+  .trial .t b { flex: 1; }
+  .trial .how { color: var(--dim); font-size: 12px; }
+  .trial .res { display: flex; gap: 6px; align-items: center; }
+  .trial .res input { flex: 1; font: inherit; font-size: 12px; color: var(--fg); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 7px; }
+  .trial button { font-size: 12px; padding: 3px 8px; }
+  .trial button.works.on { background: var(--green); border-color: var(--green); color: #06230f; }
+  .trial button.problem.on { background: var(--redfill); border-color: var(--redfill); color: #fff; }
+  .trial.done-works { box-shadow: inset 3px 0 var(--green); } .trial.done-problem { box-shadow: inset 3px 0 var(--red); }
+
+  /* EQ editor */
+  #eqEditor:empty { display: none; }
+  #eqEditor { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  #eqEditor .top { display: flex; gap: 8px; align-items: center; }
+  .hs { color: var(--dim); }
+  .row { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--dim); }
+  .bands { display: grid; grid-template-columns: repeat(11, 1fr); gap: 6px; margin-top: 12px; text-align: center; font-size: 12px; color: var(--dim); }
+  .bands input[type=range] { writing-mode: vertical-lr; direction: rtl; height: 130px; width: auto; }
+  .bands input:disabled { opacity: .35; }
+  /* ---- pages ---- */
+  .tabs { display: flex; }
+  .tabs button { border-radius: 0; margin-left: -1px; }
+  .tabs button:first-child { border-radius: 7px 0 0 7px; margin-left: 0; }
+  .tabs button:last-child { border-radius: 0 7px 7px 0; }
+  body.gearPage .mixOnly, body:not(.gearPage) .gearOnly { display: none; }
+
+  /* ---- gear ---- */
+  #gearList { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+  #gearList button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 16px; border-radius: 12px; background: var(--panel); text-align: left; }
+  #gearList button.on { background: var(--panel); border-color: var(--acc); color: var(--fg); box-shadow: 0 0 0 1px var(--acc); }
+  .gcard { padding: 16px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--panel); }
+  .gcard [hidden] { display: none !important; }
+  .gcard { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .rail { display: flex; flex-direction: column; overflow: hidden; border: 1.5px solid var(--line); border-radius: 12px; }
+  .rail section { color: var(--dim); font-size: 13px; }
+  .rail section + section { border-top: 1px solid var(--line); }
+  .rail section.on { background: var(--panel2); }
+  .rail h3 { margin: 0; font-size: inherit; }
+  .rail h3 button { width: 100%; padding: 10px 14px; border: 0; border-radius: 0; background: none; text-align: left; font-size: 14px; font-weight: 600; color: var(--dim); }
+  .rail .on h3 button { color: var(--fg); box-shadow: inset 3px 0 var(--acc); }
+  .rail h3 button:focus-visible { outline-offset: -2px; }
+  .rail .body { display: flex; flex-direction: column; gap: 12px; padding: 2px 14px 14px; }
+  .rail label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+  .rail input[type=range] { width: 100%; margin: 0; }
+  .profiles { grid-column: 1 / -1; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .profiles h3 { margin: 0 0 10px; font-size: 14px; } .profiles h3 .note { margin-left: 8px; font-weight: 400; }
+  .profiles .cards { display: flex; flex-wrap: wrap; gap: 10px; }
+  .profiles .cards button { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 7px; width: 178px; min-height: 84px; padding: 11px 13px; border-radius: 12px; text-align: left; }
+  .profiles .cards button.on { background: var(--panel2); border-color: var(--acc); color: var(--fg); box-shadow: 0 0 0 1px var(--acc); }
+  .profiles .cards b { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+  .profiles .cards b i { margin-right: 7px; padding: 1px 5px; border-radius: 5px; background: var(--line); color: var(--dim); font: 700 10px/15px system-ui; }
+  .profiles .cards .now { position: absolute; top: 11px; right: 11px; padding: 0 7px; border-radius: 9px; background: #1d3b2a; color: #7ff0b0; font: 700 10px/17px system-ui; }
+  .profiles .cards .live b { max-width: calc(100% - 52px); }
+  .profiles .strip { width: 100%; height: 7px; border-radius: 4px; background: var(--line); }
+  .profiles .who { display: flex; align-items: center; gap: 4px; min-height: 18px; color: var(--dim); font-size: 12px; } .profiles .who img, .chip img { width: 18px; height: 18px; }
+  .add { align-items: center; border-style: dashed !important; color: var(--dim) !important; }
+  .profiles .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; color: var(--dim); font-size: 13px; } .profiles .line button, .profiles .line select { font-size: 13px; padding: 4px 10px; }
+  .profiles .line .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 240px; border-radius: 99px; } .profiles .gap { flex: 1; }
+  .rail output { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .sw { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .sw button { aspect-ratio: 1; padding: 0; border-radius: 10px; border: 2px solid var(--line); }
+  .sw button:hover { border-color: var(--fg); }
+  .rail input[type=color] { width: 72px; height: 28px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel2); cursor: pointer; }
+  .gbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; color: var(--dim); font-size: 13px; }
+  .gbar .quick { font-size: 12px; padding: 3px 9px; }
+  .gbar .end { flex-basis: 100%; }
+  .gcard :disabled { opacity: .4; cursor: default; }
+  .kbbox { container-type: inline-size; margin: 0 0 12px; }
+  .kb { --u: min(54px, calc((100cqw - 28px) / var(--w))); position: relative; box-sizing: content-box; width: calc(var(--u) * var(--w)); height: calc(var(--u) * var(--h)); margin: 0 auto; padding: 14px;
+        border: 1px solid #2b303a; border-radius: 14px; background: #08090b; user-select: none; touch-action: none; }
+  .kb button { --k: #3a414d; position: absolute; left: calc(14px + var(--x) * var(--u)); top: calc(14px + var(--y) * var(--u)); width: calc(var(--kw) * var(--u) - 5px); height: calc(var(--u) - 5px);
+        display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0; overflow: hidden; line-height: 1.15; font-size: clamp(8px, calc(var(--u) * .23), 12px); font-weight: 600;
+        border: 1px solid color-mix(in srgb, var(--k) 55%, #15181d); border-radius: 7px; background: linear-gradient(#1b1f26, #13161b); color: #c9ced8; }
+  .kb.lit button { color: color-mix(in srgb, var(--k) 88%, #fff); background: linear-gradient(color-mix(in srgb, var(--k) 24%, #1b1f26), color-mix(in srgb, var(--k) 12%, #13161b)); box-shadow: 0 0 9px color-mix(in srgb, var(--k) 38%, transparent); }
+  .kb.depth button:not(:disabled) { border-color: color-mix(in srgb, var(--a) 60%, #15181d); background: linear-gradient(to top, color-mix(in srgb, var(--a) 50%, #13161b) var(--d), #171a20 var(--d)); }
+  .kb button:hover { border-color: #8a93a3; }
+  .kb button.sel { outline: 2px solid #fff; outline-offset: 0; z-index: 1; }
+  .kb button small { font-size: .9em; font-weight: 400; color: var(--fg); }
+  .kb button small:empty { display: none; }
+  .kb button:disabled { opacity: .25; }
+  .scr canvas { display: block; width: min(100%, 640px); margin: 0 auto 12px; image-rendering: pixelated; border: 10px solid #08090b; outline: 1px solid #2b303a; border-radius: 14px; background: #000; }
+  .scr h4, .presets h4 { margin: 14px 0 8px; font-size: 13px; color: var(--dim); }
+  .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .picks button { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 10px; text-align: left; }
+  .picks button.on { background: var(--panel2); border-color: var(--acc); color: var(--fg); box-shadow: 0 0 0 1px var(--acc); }
+  .picks i { position: absolute; top: 8px; right: 8px; min-width: 18px; border-radius: 9px; background: var(--acc); color: #fff; font: 700 11px/18px system-ui; text-align: center; }
+  .picks i:empty { display: none; }
+  .scr input[type=text] { width: min(100%, 320px); margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--fg); font: inherit; }
+  .scr .line, .presets .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; color: var(--dim); font-size: 13px; }
+  .picks .strip { height: 14px; margin-bottom: 6px; border-radius: 5px; }
+  .presets { margin-top: 18px; }
+  .presets [data-to=light] .picks { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
+  .presets h4 { display: flex; align-items: center; min-height: 28px; gap: 12px; }
+  .presets .line { margin-top: 12px; }
+  .levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; } @media (max-width: 1100px) { .levels { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+  .levels button { display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 10px 12px; border-radius: 10px; border-top: 3px solid var(--a); text-align: left; }
+  .levels b { display: flex; justify-content: space-between; gap: 8px; } .levels b span { color: var(--a); }
+  .levels button.on { background: color-mix(in srgb, var(--a) 16%, var(--panel2)); border-color: var(--a); color: var(--fg); }
+  .levels .way { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--a) var(--d), #0b0d10 var(--d)); }
+  .presets [data-to=actuation] .picks { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); } .picks svg { width: 100%; margin-bottom: 6px; }
+  .mine { position: relative; display: grid; } .mine .edit { position: absolute; right: 5px; bottom: 6px; padding: 2px 7px; font-size: 11px; border-color: transparent; background: none; color: var(--dim); } .mine .edit:hover { color: var(--fg); }
+  .picks .add { justify-content: center; font-weight: 600; }
+  .maker { display: flex; flex-direction: column; gap: 14px; margin: 4px 0 14px; padding: 14px; border: 1px solid var(--acc); border-radius: 12px; background: var(--panel2); font-size: 13px; color: var(--dim); }
+  .maker .line { margin: 0; gap: 10px; } .maker .strip { height: 18px; border-radius: 6px; } .maker input[type=text] { width: 220px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; }
+  .maker .go { background: var(--accfill); border-color: var(--accfill); color: #fff; } .maker label { display: grid; gap: 4px; justify-items: center; font-size: 11px; }
+  .presets input[type=color] { width: 46px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); cursor: pointer; }
+  .shots button { padding: 8px; gap: 6px; } .shots canvas, .shots img { display: block; width: 100%; aspect-ratio: 128 / 40; margin: 0; border: 0; outline: 0; border-radius: 6px; background: #000; object-fit: contain; image-rendering: pixelated; }
+  .shots b { font-size: 12px; } .scr details { margin-top: 16px; } .scr summary { font-size: 13px; font-weight: 600; color: var(--dim); } .scr details .note { display: block; margin: 8px 0; } .scr a { color: var(--acc); }
+  .scr .line label { display: flex; align-items: center; gap: 6px; }
+  .rail label { align-items: center; }
+  .rail .check { justify-content: flex-start; }
+  body.gearPage main { max-width: 1400px; }
+  #hsPanel[hidden] { display: none; }
+  #hsPanel { border-width: 1.5px; border-radius: 16px; padding: 16px; }
+  .extras { flex-wrap: wrap; gap: 14px; }
+  .extras label { white-space: nowrap; }
+  @media (max-width: 1400px) { .mixer { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 1100px) { .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 820px) { .gcard { grid-template-columns: minmax(0, 1fr); } .sw { grid-template-columns: repeat(8, 1fr); } .mixer { grid-template-columns: 1fr; } header { flex-wrap: wrap; }
+    /* the rail's titles become one row of buttons, with the open section under them */
+    .rail { flex-direction: row; flex-wrap: wrap; gap: 4px; border: 0; border-radius: 0; overflow: visible; } .rail section { display: contents; }
+    .rail h3 button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 7px; } .rail .on h3 button { border-color: var(--acc); box-shadow: none; }
+    .rail .body { order: 1; flex-basis: 100%; padding: 8px 0 0; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">open<span>-</span>sonar</div>
+    <nav class="tabs" style="margin-right:auto"><button data-page="">Mixer</button><button data-page="gear">My gear</button></nav>
+    <span class="pill" id="headset"></span>
+    <button id="eq" class="mixOnly" title="Run each channel's sound profile (EQ). Apps play into Steam Streaming Speakers and open-sonar replays them with the EQ. Only for channels on a real device. Apps move onto the EQ the next time they start playing.">EQ</button>
+    <button id="enabled" class="switch mixOnly"></button>
+  </header>
+  <div id="down"></div>
+  <div id="banners" class="mixOnly"></div>
+  <div id="msg" class="banner err" role="alert"></div>
+  <div class="gearOnly">
+  <div id="gearList"></div>
+  <div id="gear"></div>
+  <div class="panel opt" id="hsPanel" hidden><b>Headset</b>
+    <div class="hsgrid">
+      <section><h4>Microphone</h4>
+        <div class="line"><span id="hsMic"></span></div>
+        <div class="vu" id="hsVu" title="How loud your mic is now"><i data-ch="mic"></i><s></s></div>
+        <div class="line" id="hsOther"><span></span><button>Use the headset's mic</button></div>
+        <label>Mic volume <input type="range" min="0" max="7" step="1" data-hs="micVolume"> <output></output></label>
+        <label title="How much of your own voice you hear in the headset">Sidetone (hear yourself) <select data-hs="sidetone"><option value="0">off</option><option value="1">low</option><option value="2">medium</option><option value="3">high</option></select></label>
+        <label>Mic light <select data-hs="micLedBrightness"><option value="0">off</option><option value="1">low</option><option value="2">medium</option><option value="3">max</option></select></label>
+        <label title="Only follows the button when you press it, so muting in the mixer still works"><input type="checkbox" id="mirrorMute"> Mute button also mutes the Mic channel</label>
+        <button id="hsMicEq" title="Voice presets, EQ, noise reduction and noise gate, on the Mixer page">Voice sound and noise reduction…</button></section>
+      <section><h4>Sound</h4>
+        <label title="Keeps sudden loud sounds down"><input type="checkbox" data-hs="volumeLimiter"> Volume limiter</label>
+        <div class="line">Onboard EQ <select id="hsEqProfile"></select></div>
+        <div class="line"><button id="hsEqWrite" title="Write this profile's 10 bands to the headset">Write to headset</button><button id="hsEqFlat">Flat</button></div></section>
+      <section><h4>Power and Bluetooth</h4>
+        <label>Turn off when unused <select data-hs="autoOffMinutes"></select></label>
+        <label title="On: Bluetooth starts together with the headset. Off: press the headset's Bluetooth button to start it."><input type="checkbox" data-hs="bluetoothOnStart"> Bluetooth on at start</label>
+        <label title="What happens to the PC's sound while you are in a call on a phone connected by Bluetooth">PC sound in phone calls <select data-hs="bluetoothCallSound"><option value="0">unchanged</option><option value="1">quieter (-12 dB)</option><option value="2">muted</option></select></label></section>
+    </div>
+    <span class="note" id="hsSettings">No Arctis Nova 7 dongle found.</span></div>
+  </div>
+
+  <div class="mixOnly">
+  <div class="bar" id="setups"></div>
+  <div class="mixer" id="channels"><div id="eqEditor"></div></div>
+
+  <h2>Not in a channel</h2>
+  <div class="tiles tray" id="unassigned" data-drop="" data-empty="Every open app has a channel. Drag one here to take it out."></div>
+
+  <details id="saved"><summary><h2>Saved apps, not running <span class="note" id="savedCount"></span></h2></summary>
+  <div class="tiles" id="savedApps"></div></details>
+
+  <details><summary><h2>Options <span class="note">hotkeys, notifications, checks</span></h2></summary>
+  <div class="grid2">
+    <div class="panel opt">
+      <div>New apps go to <select id="default" class="chan"></select></div>
+      <label title="Default output = Game's device, communications = Chat's, input = Mic's (CABLE Output while mic processing is on). Only while routing is on."><input type="checkbox" id="manageDefaults"> Keep Windows' default devices on the channels</label>
+      <span class="note" id="winDefaults"></span>
+      <label title="Battery low, headset turned off/on, a device going missing and coming back. Hotkeys play a short sound instead."><input type="checkbox" id="notifications"> Tray notifications</label>
+      <label title="While someone talks in the Chat channel"><input type="checkbox" id="duckOn"> Lower Media while someone talks in Chat</label>
+      <div class="row" style="margin:0;padding-left:22px"><input type="range" id="duckDb" min="3" max="30" step="1" style="width:110px"> <span id="duckDbOut"></span>
+        <label><input type="checkbox" id="duckGame"> Game too</label> <span class="note" id="duckNow"></span></div>
+      <label title="Game apps on the EQ get 7.1 mixed for headphones"><input type="checkbox" id="surroundOn"> Virtual 7.1 for Game</label>
+      <span class="note" id="surroundNote"></span>
+    </div>
+    <div class="panel opt" id="hkPanel"><b>Hotkeys</b>
+      <label><input type="checkbox" id="hkOn"> Global hotkeys (work in games too)</label>
+      <div class="hkgrid" id="hkGrid"></div>
+      <span class="note">Click a field and press a combination like Ctrl+Alt+M (Ctrl, Alt, Shift, Win + a letter, digit, F1-F24, Up, Down, PgUp, PgDn, Home, End). Empty = off.</span>
+    </div>
+  </div>
+  <div class="bar" style="margin:12px 0 0">
+    <button id="doctorBtn" title="Read-only checks of everything (changes nothing)">Check everything</button>
+    <button id="reset" title="Put every app back where it was before open-sonar moved it, and go read-only">Reset routing</button>
+  </div>
+  <div class="panel" id="doctor" hidden></div></details>
+
+  <details><summary><h2>Try it <span class="note" id="tryCount"></span></h2></summary>
+  <div class="panel" id="try"></div></details>
+  </div>
+</main>
+<script>
+// Controls are built once and then only updated in place, and never while the user is touching
+// them: rebuilding an open dropdown closes it, and moving a slider under the mouse fights the user.
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const CHANS = ["game", "chat", "media", "aux"];
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const color = ch => `var(--${ch || "faint"})`;
+let S = null;
+const P = {}; // channel -> sound profiles [{id, name, preset}], fetched once
+
+// "Headphones (6- Arctis Nova 7)" -> "Arctis Nova 7", "SAMSUNG (NVIDIA ...)" -> "SAMSUNG"
+const GENERIC = ["headphones", "speakers", "microphone", "headset", "headset earphone", "line"];
+function shortName(n) {
+  n = (n || "").replace(/^SteelSeries /, "");
+  const i = n.indexOf(" (");
+  if (i < 0) return n;
+  const head = n.slice(0, i), inner = n.slice(i + 2).replace(/\)$/, "");
+  if (!GENERIC.includes(head.toLowerCase())) return head;
+  return /^\d/.test(inner) && inner.includes("- ") ? inner.split("- ").slice(1).join("- ") : inner;
+}
+
+// ---- talking to open-sonar ----
+let seq = 0, lastAction = 0; // a poll that started before the user's last change is stale
+let msgTimer;
+function say(text) { setText($("msg"), text); clearTimeout(msgTimer); msgTimer = setTimeout(() => setText($("msg"), ""), 6000); }
+// The reply, or null when it failed (the reason is shown).
+async function api(method, path, body) {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).catch(() => null);
+  if (!r) { setHTML($("down"), `<div class="banner err">open-sonar is not running. Changes here do nothing until it is back.</div>`); return null; }
+  setHTML($("down"), "");
+  const j = await r.json().catch(() => null);
+  if (!r.ok) { say((j && j.error) || `Error ${r.status}`); return null; }
+  return j;
+}
+let truth = "null"; // the last state the server sent: the page goes back to it when a change fails
+function accept(next) {
+  S = next; truth = JSON.stringify(next);
+  render();
+  const c = editing && S.channels.find(x => x.id === editing);
+  if (c && (c.profile ? c.profile.id : null) !== editingId) openEditor(editing); // the channel changed its profile
+}
+// A user change: send it, and take the state it returns (if any) as the new truth.
+async function act(method, path, body) {
+  lastAction = ++seq;
+  const j = await api(method, path, body);
+  if (j && j.channels) accept(j);
+  else if (!j && S) { S = JSON.parse(truth); render(); }
+  return j;
+}
+async function poll() {
+  const mine = ++seq;
+  const next = await api("GET", "/api/v1/state");
+  if (!next || mine < lastAction) return;
+  await show(next);
+}
+async function show(next) {
+  for (const c of next.channels) if (c.id !== "master" && (!P[c.id] || (c.profile && !P[c.id].some(p => p.id === c.profile.id)))) P[c.id] = ((await api("GET", `/api/v1/profiles/${c.id}`)) || {}).profiles;
+  accept(next);
+}
+
+// ---- "the user is touching this" ----
+const touching = new Set();
+function guard(el) {
+  let timer;
+  const on = () => { clearTimeout(timer); touching.add(el); }, off = () => touching.delete(el);
+  const later = () => { clearTimeout(timer); timer = setTimeout(off, 300); };
+  el.addEventListener("pointerdown", on);
+  el.addEventListener("focus", on);
+  el.addEventListener("keydown", on);
+  el.addEventListener("blur", off);
+  el.addEventListener("change", later);
+  if (el.type === "range") el.addEventListener("pointerup", later);
+  return el;
+}
+const OPENS = CSS.supports("selector(:open)"); // an open list has the focus itself, not its select
+const isOpen = el => OPENS && el.matches(":open");
+const free = el => !touching.has(el) && !isOpen(el);
+// A small dialog. With `value` it asks for a text; without, for a yes. Null = cancelled.
+function ask(title, { text = "", value, ok = "OK" } = {}) {
+  return new Promise(done => {
+    const d = document.createElement("dialog");
+    d.innerHTML = `<form method="dialog"><b>${esc(title)}</b>${text ? `<p>${esc(text)}</p>` : ""}${value === undefined ? "" : `<input value="${esc(value)}" aria-label="${esc(title)}" spellcheck="false">`}
+      <div><button type="button">Cancel</button><button class="go" value="ok">${esc(ok)}</button></div></form>`;
+    const input = d.querySelector("input");
+    d.querySelector("[type=button]").onclick = () => d.close();
+    d.onclose = () => { d.remove(); done(d.returnValue !== "ok" ? null : input ? input.value.trim() || null : true); };
+    document.body.append(d); d.showModal(); if (input) input.select();
+  });
+}
+// Replace a select's options only when they actually change, and only when it is not in use.
+function setOptions(sel, html, value) {
+  if (!free(sel)) return;
+  if (sel.dataset.opts !== html) { sel.innerHTML = html; sel.dataset.opts = html; }
+  if (sel.value !== (value ?? "")) sel.value = value ?? "";
+}
+function setRange(r, v) { if (free(r) && +r.value !== v) r.value = v; }
+function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+function setHTML(el, h) { if (el.dataset.html !== h) { el.innerHTML = h; el.dataset.html = h; return true; } return false; }
+
+// Volume while dragging: at most one request per 80 ms, plus the final value.
+function throttled(send) {
+  let last = 0, timer = null, pending = null;
+  return v => {
+    pending = v;
+    const now = performance.now();
+    if (now - last >= 80) { clearTimeout(timer); timer = null; last = now; send(pending); }
+    else if (!timer) timer = setTimeout(() => { timer = null; last = performance.now(); send(pending); }, 80 - (now - last));
+  };
+}
+
+// Real devices only, plus whichever listed one is in use now.
+function deviceOptions(list, current) {
+  list = list.filter(d => !d.internal || d.id === current);
+  return `<option value="">Windows default</option>` + list.map(d => `<option value="${esc(d.id)}">${esc(shortName(d.name))}</option>`).join("");
+}
+// Own profiles first, then presets.
+function profileOptions(list) {
+  const opt = p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`;
+  const mine = list.filter(p => !p.preset), presets = list.filter(p => p.preset);
+  return (mine.length ? `<optgroup label="Mine">${mine.map(opt).join("")}</optgroup>` : "") + `<optgroup label="Presets">${presets.map(opt).join("")}</optgroup>`;
+}
+
+// A slider whose track is filled up to its value.
+function paint(r) { r.style.setProperty("--v", r.value + "%"); }
+function setFill(r, v) { setRange(r, v); paint(r); }
+
+// ---- channel lanes ----
+const cards = {};
+function card(c) {
+  if (cards[c.id]) return cards[c.id];
+  const el = document.createElement("section"), out = CHANS.includes(c.id), mic = c.id === "mic";
+  el.className = `lane ${c.id}${out ? " out" : ""}`;
+  el.style.setProperty("--c", color(c.id));
+  el.innerHTML = `
+    <div class="head"><b>${esc(c.label)}</b>${c.id === "master" ? "" : `<select class="dev" title="Device this channel ${mic ? "listens to" : "plays on"}"></select>`}</div>
+    <div class="vol">
+      <button class="mute"></button>
+      <div class="stack"><input type="range" class="fill main" min="0" max="100" aria-label="${esc(c.label)} volume"><div class="vu"><i data-ch="${c.id}"></i><s></s></div></div>
+      <span class="pct"></span>
+    </div>
+    <span class="miss"></span>
+    ${out ? `<div class="tiles" data-empty="Drag an app here"></div>` : ""}
+    ${c.id === "master" ? "" : `<div class="foot">
+      <span class="lbl">Sound</span><select class="profSel" title="Sound profile"></select><button class="editEq" title="Edit this profile's EQ">Edit EQ</button>
+      ${mic ? `<button class="micTest" title="Keeps the processed mic running and shows what apps hear next to the raw mic">Test mic</button>
+        <label title="Plays the processed mic on the Chat channel's device, so you hear yourself as others do"><input type="checkbox" class="monOn"> Hear myself</label><input type="range" class="monLevel" min="0" max="100" style="width:80px" title="How loud you hear yourself">` : ""}
+      <details class="more"><summary>More</summary><select class="fb" title="Where this channel plays while its device is missing (TV off, dongle unplugged)"></select><button class="pin"></button></details>
+      <span class="note"></span>${mic ? `<span class="note micStatus"></span><span class="miss echo"></span>` : ""}
+    </div>`}
+    ${mic ? `<div class="mt" hidden><div>Raw mic <div class="lv"><i id="mtRaw"></i></div></div><div>What apps hear <div class="lv"><i id="mtOut"></i></div></div></div>` : ""}`;
+  $("channels").appendChild(el);
+  const q = s => el.querySelector(s);
+  const k = { el, pct: q(".pct"), mute: q(".mute"), vol: guard(q(".main")), dev: q(".dev"), fb: q(".fb"), miss: q(".miss"), note: q(".note"),
+              profSel: q(".profSel"), edit: q(".editEq"), pin: q(".pin"), lbl: q(".lbl"), tiles: q(".tiles") };
+  const send = throttled(v => act("PUT", `/api/v1/channels/${c.id}`, { volume: v }));
+  k.vol.oninput = () => { paint(k.vol); setText(k.pct, k.vol.value + "%"); send(k.vol.value / 100); };
+  k.mute.onclick = () => {
+    const ch = S.channels.find(x => x.id === c.id);
+    ch.muted = !ch.muted; render(); // instant
+    act("PUT", `/api/v1/channels/${c.id}`, { muted: ch.muted });
+  };
+  if (k.dev) {
+    guard(k.dev).onchange = () => act("PUT", `/api/v1/channels/${c.id}`, { device: k.dev.value || null });
+    guard(k.fb).onchange = () => act("PUT", `/api/v1/channels/${c.id}`, { fallback: k.fb.value || null });
+    // Device key the way the server stores it: the active device, or "default" for Windows default.
+    const devKey = () => { const ch = S.channels.find(x => x.id === c.id); return ch.activeDevice || "default"; };
+    const pinned = () => S.channels.find(x => x.id === c.id).deviceProfiles[devKey()];
+    k.pin.onclick = () => act("PUT", `/api/v1/channels/${c.id}/device-profile`,
+      { device: devKey(), profile: pinned() ? null : k.profSel.value });
+    guard(k.profSel).onchange = async () => {
+      // A profile remembered for the current device is changed in place; otherwise the channel's own.
+      if (pinned()) await act("PUT", `/api/v1/channels/${c.id}/device-profile`, { device: devKey(), profile: k.profSel.value });
+      else await act("PUT", `/api/v1/profiles/${c.id}/selected`, { id: k.profSel.value });
+      await poll();
+      if (editing === c.id) openEditor(c.id);
+    };
+    k.edit.onclick = () => editing === c.id ? closeEditor() : openEditor(c.id);
+  }
+  if (k.tiles) el.dataset.drop = c.id;
+  if (mic) {
+    const monOn = q(".monOn"), monLevel = q(".monLevel"), mt = q(".micTest");
+    guard(monOn).onchange = () => act("PUT", "/api/v1/monitor", { enabled: monOn.checked });
+    const send = throttled(v => act("PUT", "/api/v1/monitor", { level: v }));
+    guard(monLevel).oninput = () => send(monLevel.value / 100);
+    mt.onclick = () => { micTest = !micTest; mt.classList.toggle("on", micTest); setText(mt, micTest ? "Stop test" : "Test mic"); q(".mt").hidden = !micTest; };
+  }
+  return (cards[c.id] = k);
+}
+function renderChannels() {
+  for (const c of S.channels) {
+    const k = card(c), v = Math.round(c.volume * 100);
+    if (free(k.vol)) { setFill(k.vol, v); setText(k.pct, v + "%"); }
+    const idle = c.id === "mic" && !S.enabled, muted = c.muted && !idle; // never claim a mute that is not there
+    k.mute.disabled = idle; k.mute.title = idle ? "Turn routing on to mute the mic here" : "";
+    k.el.classList.toggle("muted-lane", muted);
+    setText(k.mute, muted ? "Muted" : "Mute");
+    k.mute.setAttribute("aria-label", `Mute ${c.label}`); k.mute.setAttribute("aria-pressed", muted);
+    k.mute.className = "mute" + (muted ? " muted" : "");
+    if (!k.dev) continue;
+    const devs = c.id === "mic" ? S.inputs : S.outputs;
+    setOptions(k.dev, (c.deviceMissing ? `<option value="${esc(c.device)}">(device missing)</option>` : "") + deviceOptions(devs, c.device), c.device);
+    setOptions(k.fb, ((c.fallback && !devs.some(d => d.id === c.fallback) ? `<option value="${esc(c.fallback)}">(device missing)</option>` : "") + deviceOptions(devs, c.fallback)).replace(/(<option[^>]*>)/g, "$1If missing: "), c.fallback);
+    const active = devs.find(d => d.id === c.activeDevice), activeName = active ? shortName(active.name) : "Windows default";
+    setText(k.miss, c.deviceMissing ? `Device missing: ${c.id === "mic" ? "using" : "playing on"} ${activeName}` : "");
+    const list = P[c.id] || [];
+    k.profSel.hidden = k.pin.hidden = k.lbl.hidden = !list.length;
+    k.edit.hidden = !c.profile;
+    k.pin.disabled = !c.profile;
+    const isPinned = !!c.deviceProfiles[c.activeDevice || "default"];
+    k.pin.classList.toggle("on", isPinned);
+    setText(k.pin, isPinned ? `📌 Sound kept for ${activeName}` : `📌 Keep sound for ${activeName}`);
+    k.pin.title = isPinned ? `This profile is used whenever ${c.label} is on ${activeName}. Click to forget.` : `Use this profile whenever ${c.label} is on ${activeName}`;
+    if (list.length) setOptions(k.profSel, (c.profile ? "" : `<option value="">None</option>`) + profileOptions(list), c.profile && c.profile.id);
+    setText(k.note, c.id === "mic" && S.headset && S.headset.connected && S.headset.micMuted ? "Muted on the headset" : "");
+    const monOn = k.el.querySelector(".monOn");
+    if (monOn && S.monitor) { if (free(monOn)) monOn.checked = S.monitor.enabled; setRange(k.el.querySelector(".monLevel"), Math.round(S.monitor.level * 100)); }
+    const ms = k.el.querySelector(".micStatus");
+    if (ms) {
+      const chat = S.channels.find(x => x.id === "chat"), on = S.outputs.find(d => d.id === (chat.activeDevice || S.windowsDefaults.output));
+      const speakers = S.monitor.enabled && on && !/head|ear|buds|airpods/i.test(on.name);
+      setText(k.el.querySelector(".echo"), speakers ? `You hear yourself on ${shortName(on.name)} (Chat's device). If those are speakers, the mic picks it up again and echoes: use a headset.` : "");
+    }
+    if (ms) setText(ms, "Processed mic: " + (S.eq.micStatus || "?"));
+  }
+}
+
+// ---- apps: one square each, in its channel's lane, the "not in a channel" tray or "saved apps" ----
+// Dragging a square: own pointer handling (the browser's built-in drag is unreliable and has no
+// touch support). The square stays in place, faded, while a copy follows the pointer.
+let dragged = null, drag = null;
+document.addEventListener("pointerdown", e => {
+  const el = e.target.closest(".tile");
+  if (!el || e.button !== 0 || drag || e.target.closest("input, select")) return;
+  drag = { el, id: e.pointerId, x: e.clientX, y: e.clientY, ghost: null, zone: null };
+});
+window.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (!drag.ghost) {
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+    dragged = drag.el.dataset.exe;
+    const r = drag.el.getBoundingClientRect();
+    drag.dx = drag.x - r.left; drag.dy = drag.y - r.top;
+    drag.ghost = drag.el.cloneNode(true);
+    drag.ghost.classList.add("ghost");
+    drag.ghost.querySelector("select").value = drag.el.querySelector("select").value; // not cloned
+    document.body.append(drag.ghost);
+    drag.el.classList.add("dragging");
+    document.body.classList.add("dragging");
+    drag.timer = setInterval(() => { // keeps scrolling while held at an edge
+      const by = drag.cy < 50 ? -14 : drag.cy > innerHeight - 50 ? 14 : 0;
+      if (by) { scrollBy(0, by); aim(); }
+    }, 16);
+  }
+  drag.cx = e.clientX; drag.cy = e.clientY;
+  drag.ghost.style.transform = `translate(${e.clientX - drag.dx}px, ${e.clientY - drag.dy}px) rotate(2deg)`;
+  aim();
+});
+// Mark the channel under the pointer.
+function aim() {
+  const under = document.elementFromPoint(drag.cx, drag.cy), zone = under && under.closest("[data-drop]");
+  if (zone !== drag.zone) {
+    if (drag.zone) drag.zone.classList.remove("drop-on");
+    if (zone) zone.classList.add("drop-on");
+    drag.zone = zone;
+  }
+}
+function endDrag(drop) {
+  if (!drag) return;
+  const { el, ghost, zone } = drag, exe = dragged;
+  clearInterval(drag.timer);
+  drag = dragged = null;
+  if (!ghost) return;
+  ghost.remove();
+  el.classList.remove("dragging");
+  document.body.classList.remove("dragging");
+  if (zone) zone.classList.remove("drop-on");
+  render();
+  if (drop && zone) assign(exe, zone.dataset.drop);
+}
+window.addEventListener("pointerup", e => { if (drag && e.pointerId === drag.id) endDrag(true); });
+window.addEventListener("pointercancel", () => endDrag(false));
+window.addEventListener("blur", () => endDrag(false));
+window.addEventListener("keydown", e => { if (e.key === "Escape") endDrag(false); });
+function assign(exe, channel) {
+  const a = S.apps.find(x => x.exe === exe);
+  if (!a || (a.channel || "") === channel) return;
+  a.channel = channel || null; render(); // instant
+  act("PUT", `/api/v1/apps/${encodeURIComponent(exe)}`, { channel: channel || null });
+}
+
+const tiles = {};
+function tile(a) {
+  if (tiles[a.exe]) return tiles[a.exe];
+  const el = document.createElement("div");
+  el.dataset.exe = a.exe;
+  el.innerHTML = `<div class="ic"></div><div class="nm"></div>
+    <input type="range" class="fill" min="0" max="100"><div class="vu"><i data-app="${esc(a.exe)}"></i></div>
+    <select class="chan"><option value="">No channel</option>${CHANS.map(c => `<option value="${c}">${cap(c)}</option>`).join("")}</select>`;
+  const k = { el, nm: el.querySelector(".nm"), vol: guard(el.querySelector("input")), sel: guard(el.querySelector("select")) };
+  k.icon = running => { // a letter until there is an icon
+    k.asked = running;
+    const img = Object.assign(new Image(), { alt: "", draggable: false, src: `/api/v1/apps/${encodeURIComponent(a.exe)}/icon` });
+    img.onload = () => { k.asked = true; };
+    img.onerror = () => { const s = document.createElement("span"); s.textContent = a.name[0].toUpperCase(); img.replaceWith(s); };
+    el.querySelector(".ic").replaceChildren(img);
+  };
+  k.icon(!!a.device);
+  k.vol.setAttribute("aria-label", `${a.name} volume`);
+  k.sel.setAttribute("aria-label", `${a.name} channel`);
+  const send = throttled(v => act("PUT", `/api/v1/apps/${encodeURIComponent(a.exe)}`, { volume: v }));
+  k.vol.oninput = () => { paint(k.vol); k.vol.title = `${k.vol.value}% of its channel`; send(k.vol.value / 100); };
+  k.sel.onchange = () => { touching.delete(k.sel); assign(a.exe, k.sel.value); };
+  return (tiles[a.exe] = k);
+}
+function renderApps() {
+  if (dragged) return; // squares stay put during a drag
+  const place = new Map([...CHANS.map(c => cards[c].tiles), $("unassigned"), $("savedApps")].map(el => [el, []]));
+  for (const a of S.apps) place.get(!a.device ? $("savedApps") : a.channel ? cards[a.channel].tiles : $("unassigned")).push(a);
+  const seen = new Set(S.apps.map(a => a.exe)), busy = el => [...touching].some(t => el.contains(t));
+  for (const [box, list] of place) list.forEach((a, i) => {
+    const k = tile(a);
+    if (box.children[i] !== k.el && !busy(k.el)) {
+      const focused = document.activeElement;
+      box.insertBefore(k.el, box.children[i] || null);
+      if (k.el.contains(focused)) focused.focus(); // moving an element drops its focus
+    }
+    k.el.className = `tile ${a.playing ? "playing" : "idle"}`;
+    k.el.style.setProperty("--c", a.channel ? color(a.channel) : "var(--dim)");
+    k.el.title = `${a.exe}: ${a.playing ? "playing on " + shortName(a.device) : a.device ? "open, nothing playing" : "not running"}. Drag to a channel.`;
+    setText(k.nm, a.name);
+    if (a.device && !k.asked) k.icon(true); // its icon is known once it has run
+    if (free(k.vol)) { setFill(k.vol, Math.round(a.app_volume * 100)); k.vol.title = `${k.vol.value}% of its channel`; }
+    if (free(k.sel) && k.sel.value !== (a.channel || "")) k.sel.value = a.channel || "";
+  });
+  for (const exe in tiles) if (!seen.has(exe) && !busy(tiles[exe].el)) { tiles[exe].el.remove(); delete tiles[exe]; }
+  const saved = S.apps.filter(a => !a.device).length;
+  $("saved").hidden = !saved;
+  setText($("savedCount"), String(saved));
+}
+
+// ---- everything else ----
+function renderTop() {
+  const en = $("enabled");
+  setText(en, S.enabled ? "● Routing on" : "● Read-only");
+  en.className = "mixOnly switch " + (S.enabled ? "on" : "off");
+  $("eq").classList.toggle("on", S.eq.enabled);
+  setText($("eq"), S.eq.enabled ? "EQ on" : "EQ off");
+  const onSonar = S.sonar && S.sonar.channelsOnSonar.length;
+  let b = "";
+  if (!S.enabled) b += `<div class="banner">Read-only: open-sonar is only watching. Nothing in Windows is changed until you turn routing on.</div>`;
+  if (!S.enabled && S.pendingRestore) b += `<div class="banner">${S.pendingRestore} app(s) will be put back where they were the next time they play sound.</div>`;
+  if (S.eq.enabled && !S.eq.available) b += `<div class="banner">EQ is on but "Steam Streaming Speakers" is missing (is Steam installed?). Sound plays without EQ.</div>`;
+  if (onSonar) b += `<div class="banner">${S.sonar.channelsOnSonar.map(cap).join(", ")} still play through Sonar's devices, which go away with GG.${S.sonar.defaultsOnSonar ? " Windows' default devices are Sonar's too (change those in Windows' sound settings)." : ""} <button id="leaveSonar">Move channels off Sonar</button></div>`;
+  if (S.error) b += `<div class="banner err">${esc(S.error)}</div>`;
+  setHTML($("banners"), b);
+
+  const h = S.headset;
+  $("headset").innerHTML = !h ? "" : !h.connected ? "Arctis Nova 7 <b>off</b>" :
+    `Nova 7 <b>${h.battery}%</b>${h.charging ? " ⚡" : ""} · ChatMix <b>${h.game}</b> / <b>${h.chat}</b>${h.micMuted ? ` · <b style="color:var(--red)">mic muted</b>` : ""}`;
+  const mic = S.channels.find(c => c.id === "mic"), own = S.inputs.find(d => !d.internal && /Arctis Nova 7/i.test(d.name));
+  const used = own && mic.activeDevice === own.id;
+  setText($("hsMic"), !h || !h.connected ? "Headset is off" : h.micMuted ? "Muted with the button on the headset" : used ? "On. Talk to see the level:" : "On");
+  $("hsVu").hidden = !used; $("hsOther").hidden = !own || used;
+  setText($("hsOther").firstChild, `Apps hear another mic now: ${shortName((S.inputs.find(d => d.id === mic.activeDevice) || { name: "Windows default" }).name)}`);
+  $("hsMic").style.color = h && h.connected && h.micMuted ? "var(--red)" : "";
+  const hs = h && h.settings;
+  setText($("hsSettings"), !h ? "No Arctis Nova 7 dongle found." : !h.connected ? "Headset is off: changes are sent when it comes on." :
+    (hs.eqPreset ? `Onboard EQ: ${hs.eqPreset}. ` : "") + (hs.writable ? "" : "SteelSeries GG is running, so these are read-only. Quit GG to change them here."));
+  $("hsEqWrite").disabled = $("hsEqFlat").disabled = !hs || !hs.writable;
+  document.querySelectorAll("[data-hs]").forEach(el => {
+    el.disabled = !hs || !hs.writable;
+    if (el.dataset.hs.startsWith("bluetooth")) el.parentElement.style.display = hs && hs.hasBluetooth ? "" : "none";
+    const v = hs ? hs[el.dataset.hs] : null;
+    if (!free(el) || v === null || v === undefined) return;
+    if (el.type === "checkbox") el.checked = v; else if (String(el.value) !== String(v)) el.value = v;
+    if (el.type === "range") setText(el.parentElement.querySelector("output"), String(v));
+  });
+
+  if (free($("mirrorMute"))) $("mirrorMute").checked = !!S.mirrorHeadsetMute;
+  if (free($("manageDefaults"))) $("manageDefaults").checked = !!S.manageDefaults;
+  if (free($("notifications"))) $("notifications").checked = !!S.notifications;
+  if (S.ducking) {
+    if (free($("duckOn"))) $("duckOn").checked = S.ducking.enabled;
+    if (free($("duckGame"))) $("duckGame").checked = S.ducking.game;
+    setRange($("duckDb"), Math.round(S.ducking.amountDb));
+    setText($("duckDbOut"), `−${Math.round(S.ducking.amountDb)} dB`);
+    setText($("duckNow"), S.ducking.active ? "ducking now" : "");
+  }
+  if (S.surround) {
+    if (free($("surroundOn"))) $("surroundOn").checked = S.surround.enabled;
+    setText($("surroundNote"), !S.surround.enabled ? "" : S.surround.sinkChannels === 8 ? `7.1 on for ${S.surround.apps} Game app(s) (needs EQ on; apps switch when they restart their sound).`
+      : "Waiting for Windows: set Steam Streaming Speakers to 7.1 (Sound settings › More sound settings › Playback › Steam Streaming Speakers › Configure › 7.1 Surround).");
+  }
+  const eqOpts = `<option value="">Pick a profile…</option>` + ["game", "chat", "media", "aux"].flatMap(ch => (P[ch] || []).filter(p => !p.preset).map(p => `<option value="${ch}/${esc(p.id)}">${cap(ch)}: ${esc(p.name)}</option>`)).join("");
+  setOptions($("hsEqProfile"), eqOpts, free($("hsEqProfile")) ? $("hsEqProfile").value : undefined);
+  if (S.hotkeys) {
+    if (free($("hkOn"))) $("hkOn").checked = S.hotkeys.enabled;
+    for (const [action, label] of HOTKEYS) {
+      const inp = $("hk-" + action);
+      if (free(inp)) inp.value = S.hotkeys.keys[action] || "";
+      inp.classList.toggle("bad", S.hotkeys.failed.includes(action));
+      inp.title = S.hotkeys.failed.includes(action) ? "Another program already uses this combination" : label;
+    }
+  }
+  const wd = S.windowsDefaults || {}, dn = (list, id) => { const d = list.find(x => x.id === id); return d ? shortName(d.name) : id ? "?" : "none"; };
+  setText($("winDefaults"), `Windows defaults now: output ${dn(S.outputs, wd.output)} · calls ${dn(S.outputs, wd.communications)} · input ${dn(S.inputs, wd.input)}`);
+  setOptions($("default"), `<option value="">stay where they are</option>` + CHANS.map(c => `<option value="${c}">${cap(c)}</option>`).join(""), S.defaultChannel);
+}
+function render() { renderTop(); renderChannels(); renderApps(); renderTry(); }
+
+// ---- "Check everything" (read-only) ----
+$("doctorBtn").onclick = async () => {
+  const d = $("doctor");
+  if (!d.hidden && d.dataset.loaded) { d.hidden = true; d.dataset.loaded = ""; return; }
+  d.hidden = false; d.textContent = "Checking…";
+  const r = await api("GET", "/api/v1/doctor");
+  if (!r) return;
+  d.dataset.loaded = "1";
+  d.innerHTML = `<div class="d">${r.checks.map(c => `<span class="s ${c.status}">${c.status.toUpperCase()}</span><b>${esc(c.check)}</b><span>${esc(c.detail)}</span>`).join("")}</div>`;
+};
+
+// ---- "Try it": the features that still need a hands-on check; results are stored in open-sonar ----
+const TRIALS = [
+  { id: "micTest", title: "Mic test", how: "Mic › Test mic, then talk: both bars should move (raw mic and what apps hear)." },
+  { id: "hearMyself", title: "Hear myself", how: "Turn it on and talk: you should hear yourself as others hear you. It plays on the Chat channel's device: use a headset, speakers echo.", on: () => S.monitor && S.monitor.enabled, set: v => act("PUT", "/api/v1/monitor", { enabled: v }) },
+  { id: "ducking", title: "Ducking", how: "Play music (Media), talk in Discord (Chat): the music should drop while someone talks.", on: () => S.ducking && S.ducking.enabled, set: v => act("PUT", "/api/v1/ducking", { enabled: v }) },
+  { id: "hotkeys", title: "Hotkeys", how: "Ctrl+Alt+M mic mute, Ctrl+Alt+Up/Down Game, Ctrl+Alt+PgUp/PgDn Media, Ctrl+Alt+O switch Game+Media between Nova 7 and TV.", on: () => S.hotkeys && S.hotkeys.enabled, set: v => act("PUT", "/api/v1/hotkeys", { enabled: v }) },
+  { id: "notifications", title: "Notifications", how: "Turn the headset off and on: a notification should appear each time.", on: () => S.notifications, set: v => act("PUT", "/api/v1/notifications", { enabled: v }) },
+  { id: "fallback", title: "TV off → headset", how: "Set Media's 'If missing' to the Nova 7, play on the TV, turn the TV off: sound moves to the headset, and back when the TV is on." },
+  { id: "devicePin", title: "Profile per device", how: "On Media while on the TV, pick a profile and click 📌. Switch to the Nova 7: its own profile comes back." },
+  { id: "headsetSettings", title: "Headset settings", how: "Change sidetone / mic light / auto-off in the Headset panel; turn the headset off and on: they stay." },
+  { id: "onboardEq", title: "Headset onboard EQ", how: "Headset panel › Onboard EQ: write a strong profile (e.g. lots of bass), listen, then Flat." },
+  { id: "keyColor", title: "Keyboard colors", how: "Quit GG. My gear › your keyboard: pick a color for all keys, then press WASD and pick another." },
+  { id: "keyActuation", title: "Key actuation", how: "Quit GG. My gear › Actuation: set A to 3.6 mm and S to 0.4 mm. A should need almost a full press, S a light touch. Then set both back to 1.8." },
+  { id: "mirrorMute", title: "Headset mute button", how: "Press the mute button on the headset: the Mic channel should show MUTED.", on: () => S.mirrorHeadsetMute, set: v => act("PUT", "/api/v1/mirror-headset-mute", { enabled: v }) },
+  { id: "defaults", title: "System sounds", how: "Windows sounds and apps without a channel should play in the headset; calls use Chat's device." },
+  { id: "surround", title: "Virtual 7.1", how: "Set Steam Streaming Speakers to 7.1 in Windows (Configure), turn this on, restart the game's sound, listen for left/right placement.", on: () => S.surround && S.surround.enabled, set: v => act("PUT", "/api/v1/surround", { enabled: v }) },
+  { id: "impactNoise", title: "Click / bump reduction", how: "Turn on impact noise reduction in your mic profile; type on the keyboard during Mic test: clicks should be much quieter." },
+  { id: "crashRecovery", title: "Crash recovery", how: "In PowerShell: Stop-Process -Name open-sonar (the mixer, not the watchdog). It should come back within a few seconds." },
+  { id: "reboot", title: "After a reboot", how: "Restart Windows: open-sonar starts by itself and routing is still on." },
+  { id: "longListen", title: "An hour of music", how: "Music through the EQ for about an hour: no clicks or drop-outs." },
+];
+const tryEls = {};
+function renderTry() {
+  if (!S.trials) return;
+  let done = 0;
+  for (const t of TRIALS) {
+    let k = tryEls[t.id];
+    if (!k) {
+      const el = document.createElement("div");
+      el.className = "trial";
+      el.innerHTML = `<div class="t"><b>${esc(t.title)}</b>${t.set ? `<button class="tog"></button>` : ""}</div><div class="how">${esc(t.how)}</div>
+        <div class="res"><button class="works">✓ works</button><button class="problem">✗ problem</button><input placeholder="note (what happened)"></div>`;
+      $("try").appendChild(el);
+      k = tryEls[t.id] = { el, tog: el.querySelector(".tog"), works: el.querySelector(".works"), problem: el.querySelector(".problem"), note: guard(el.querySelector("input")) };
+      const save = result => act("PUT", `/api/v1/trials/${t.id}`, { result, note: k.note.value });
+      k.works.onclick = () => save((S.trials[t.id] || {}).result === "works" ? "" : "works");
+      k.problem.onclick = () => save((S.trials[t.id] || {}).result === "problem" ? "" : "problem");
+      k.note.onchange = () => save((S.trials[t.id] || {}).result || "");
+      if (k.tog) k.tog.onclick = () => t.set(!t.on());
+    }
+    const r = S.trials[t.id] || { result: "", note: "" };
+    if (r.result) done++;
+    k.works.classList.toggle("on", r.result === "works");
+    k.problem.classList.toggle("on", r.result === "problem");
+    k.el.className = "trial" + (r.result ? " done-" + r.result : "");
+    if (free(k.note) && k.note.value !== r.note) k.note.value = r.note;
+    if (k.tog) { const on = !!t.on(); setText(k.tog, on ? "On" : "Off"); k.tog.className = "tog" + (on ? " on" : ""); }
+  }
+  setText($("tryCount"), `${done} of ${TRIALS.length} checked`);
+}
+
+// ---- gear: what is plugged in, and the keyboard's colors and actuation ----
+// Keys as [USB key code, label, width], rows top to bottom; a string is a gap of that many units.
+const ROWS = [
+  [[0x29,"Esc"],"1",[0x3a,"F1"],[0x3b,"F2"],[0x3c,"F3"],[0x3d,"F4"],".5",[0x3e,"F5"],[0x3f,"F6"],[0x40,"F7"],[0x41,"F8"],".5",[0x42,"F9"],[0x43,"F10"],[0x44,"F11"],[0x45,"F12"],".25",[0x46,"PrtSc"],[0x47,"ScrLk"],[0x48,"Pause"],"1.25",[0xfb,"⏯"]],
+  [[0x35,"`"],[0x1e,"1"],[0x1f,"2"],[0x20,"3"],[0x21,"4"],[0x22,"5"],[0x23,"6"],[0x24,"7"],[0x25,"8"],[0x26,"9"],[0x27,"0"],[0x2d,"-"],[0x2e,"="],[0x2a,"Bksp",2],".25",[0x49,"Ins"],[0x4a,"Home"],[0x4b,"PgUp"],".25",[0x53,"Num"],[0x54,"/"],[0x55,"*"],[0x56,"-"]],
+  [[0x2b,"Tab",1.5],[0x14,"Q"],[0x1a,"W"],[0x08,"E"],[0x15,"R"],[0x17,"T"],[0x1c,"Y"],[0x18,"U"],[0x0c,"I"],[0x12,"O"],[0x13,"P"],[0x2f,"["],[0x30,"]"],[0x31,"\\",1.5],".25",[0x4c,"Del"],[0x4d,"End"],[0x4e,"PgDn"],".25",[0x5f,"7"],[0x60,"8"],[0x61,"9"],[0x57,"+"]],
+  [[0x39,"Caps",1.75],[0x04,"A"],[0x16,"S"],[0x07,"D"],[0x09,"F"],[0x0a,"G"],[0x0b,"H"],[0x0d,"J"],[0x0e,"K"],[0x0f,"L"],[0x33,";"],[0x34,"'"],[0x28,"Enter",2.25],"3.5",[0x5c,"4"],[0x5d,"5"],[0x5e,"6"]],
+  [[0xe1,"Shift",2.25],[0x1d,"Z"],[0x1b,"X"],[0x06,"C"],[0x19,"V"],[0x05,"B"],[0x11,"N"],[0x10,"M"],[0x36,","],[0x37,"."],[0x38,"/"],[0xe5,"Shift",2.75],"1.25",[0x52,"↑"],"1.25",[0x59,"1"],[0x5a,"2"],[0x5b,"3"],[0x58,"Ent"]],
+  [[0xe0,"Ctrl",1.25],[0xe3,"Win",1.25],[0xe2,"Alt",1.25],[0x2c,"Space",6.25],[0xe6,"Alt",1.25],[0xe7,"Win",1.25],[0xf0,"SS",1.25],[0xe4,"Ctrl",1.25],".25",[0x50,"←"],[0x51,"↓"],[0x4f,"→"],".25",[0x62,"0",2],[0x63,"."]],
+];
+const QUICK = { WASD: [0x1a,0x04,0x16,0x07], Arrows: [0x52,0x50,0x51,0x4f], Numbers: [0x1e,0x1f,0x20,0x21,0x22,0x23,0x24,0x25,0x26,0x27], "F keys": [0x3a,0x3b,0x3c,0x3d,0x3e,0x3f,0x40,0x41,0x42,0x43,0x44,0x45] };
+const SWATCHES = ["#ff3b30", "#ff8a3d", "#ffd60a", "#34c759", "#22d3ee", "#3d5dff", "#bf5af2", "#ffffff"];
+// Color themes: name, colors, and how they lie on the keys: "right", "down" and "diagonal" blend from the
+// first to the last, "mix" scatters them, "caps" is letters / other keys / Esc, Enter and arrows.
+const THEMES = [
+  ["Sunset", "down", "#6a1bd1 #ff2d87 #ff6a1f #ffc21a"], ["Beach", "down", "#2aa8ff #19e0d0 #ffd27a"], ["Ocean", "down", "#00e0d0 #0078ff #0018a8"],
+  ["Forest", "diagonal", "#9be22d #17a345 #04603a"], ["Aurora", "right", "#00ff9d #00c8ff #7a3cff #00ff9d"], ["Winter", "mix", "#ffffff #bfe6ff #4fb4ff #1c6cff"],
+  ["Autumn", "mix", "#ff5a00 #ffa200 #c81e00 #ffd000"], ["Blossom", "mix", "#ff5fa2 #ff9ec7 #ffffff #ff2f7d"], ["Lava", "down", "#ffb300 #ff4800 #c00000"],
+  ["Night sky", "mix", "#0a1a8c #0a1a8c #2a1a9c #3a1fb0 #ffffff"], ["Rainbow", "right", "#ff0000 #ff9500 #ffee00 #00e040 #00a0ff #6a30ff #ff20c0"],
+  ["Synthwave", "right", "#ff2e97 #b026ff #2d6bff #00e5ff"], ["Neon city", "caps", "#00e5ff #ff0090 #ffe600"], ["Code rain", "mix", "#00ff41 #00b32d #006b1b #003d10"],
+  ["Fire and ice", "right", "#ff2a00 #ff9a00 #ffffff #00b4ff #003cff"], ["Cotton candy", "right", "#ff7ac8 #b58cff #6fd0ff"], ["Royal", "caps", "#7a2bff #4a12c0 #ffb700"],
+  ["Stealth", "caps", "#ffffff #4a4a4a #ff1a1a"], ["Mint", "caps", "#e8fff6 #14d8a0 #ff8a3d"], ["Retro", "caps", "#ffe2b0 #ff7a2a #2ec4c4"],
+];
+function themeColor(how, colors, code, at) {
+  if (how === "mix") return colors[(code * 2654435761 >>> 16) % colors.length]; // looks random, stays the same
+  if (how === "caps") return colors[[0x28, 0x29, 0x4f, 0x50, 0x51, 0x52].includes(code) ? 2 : code <= 0x27 || code === 0x2c || (code >= 0x2d && code <= 0x38) ? 0 : 1];
+  const t = { right: at.x, down: at.y, diagonal: (at.x + at.y) / 2 }[how] * (colors.length - 1), i = Math.min(Math.floor(t), colors.length - 2);
+  const part = (c, n) => parseInt(c.slice(1 + n * 2, 3 + n * 2), 16);
+  return "#" + [0, 1, 2].map(n => Math.round(part(colors[i], n) + (part(colors[i + 1], n) - part(colors[i], n)) * (t - i)).toString(16).padStart(2, "0")).join("");
+}
+function stripOf(t) { // for a theme of the user's; one with a color per key shows its home row
+  return t.how === "keys" ? themeStrip("right", rowOf(t.keys)) : themeStrip(t.how, t.colors.map(c => "#" + c));
+}
+const rowOf = keys => [0x39, 0x04, 0x16, 0x07, 0x09, 0x0a, 0x0b, 0x0d, 0x0e, 0x0f, 0x33, 0x28].map(k => "#" + (keys[k] || "ffffff"));
+function themeStrip(how, colors) {
+  if (how === "right" || how === "down" || how === "diagonal") return `linear-gradient(90deg, ${colors.join(", ")})`;
+  const n = colors.length;
+  return `linear-gradient(90deg, ${colors.map((c, i) => `${c} ${i * 100 / n}% ${(i + 1) * 100 / n}%`).join(", ")})`;
+}
+// Actuation per kind of game: name, examples, why, mm of the other keys, then keys with their own mm.
+// Light keys react sooner; deep keys are not pressed by accident. The Windows keys are always deep.
+const FEELS = [
+  ["Typing", "Everyday use", "Even and a bit deeper, for fewer typos", 2, { 2.8: "Caps Ctrl" }],
+  ["Tactical shooter", "Counter-Strike", "Quick movement; weapons and defuse need intent", 1.5, { 0.5: "W A S D Ctrl", 1: "R 3", 2: "1 2 4 5", 2.4: "E Z X C" }],
+  ["Hero shooter", "Valorant, Overwatch", "Quick movement; deep abilities, so none is wasted", 2, { 0.5: "W A S D Ctrl", 1: "R Space", 3: "Q E C X" }],
+  ["Battle royale", "Fortnite, Apex", "Quick movement and building; no wrong weapon", 1.8, { 0.5: "W A S D Ctrl Shift Space", 1: "R F G C", 2: "1 2 3 4 5 6", 2.6: "V M B Enter" }],
+  ["MOBA", "League of Legends, Dota 2", "Quick casts; R a bit deeper to keep the ultimate", 1.8, { 0.6: "F", 1: "Q W E D G H 1 2 3 4 5 6 7", 1.4: "R", 2.5: "O P K L Z X" }],
+  ["Action RPG", "Diablo, Path of Exile", "Light keys for skills and potions you press nonstop", 1.8, { 0.6: "Space", 0.8: "Q W E R T", 1: "1 2 3 4 5", 2.6: "I C P M Tab" }],
+  ["MMO", "World of Warcraft, FFXIV", "Even skill bar with room for resting fingers", 2, { 0.8: "W A S D Space", 1.2: "1 2 3 4 5 6 7 8 9 0 Q E R F", 1.5: "Z X C V T G Shift Ctrl" }],
+  ["Survival", "Minecraft", "Quick steps; no dropped items or opened bags", 1.8, { 0.4: "W A S D", 1.6: "Shift Ctrl 1 2 3 4 5 6 7 8 9", 3: "E Q" }],
+  ["Fighting", "Street Fighter, Tekken", "Light on both hands for fast inputs", 2, { 0.5: "W A S D Space", 0.7: "U I O J K L" }],
+  ["Rhythm", "osu!, beat games", "As light as is safe on the beat keys", 2, { 0.3: "Z X D F J K" }],
+];
+function feelPoints([, , , rest, own], codes) {
+  const code = n => ({ Enter: 0x28, Tab: 0x2b, Space: 0x2c, Caps: 0x39, Ctrl: 0xe0, Shift: 0xe1, 0: 0x27 })[n] ?? (n > 0 ? 0x1d + +n : n.charCodeAt(0) - 61);
+  const mm = Object.fromEntries(codes.map(k => [k, k === 0xe3 || k === 0xe7 ? 3.6 : rest]));
+  for (const [v, keys] of Object.entries(own)) for (const k of keys.split(" ").map(code)) if (k in mm) mm[k] = +v;
+  return mm;
+}
+// Kinds of press depth: name, the depth a click sets, its color, up to which depth it counts, what it is for.
+const LEVELS = [
+  ["Hair trigger", .4, "#ff4d8d", .6, "Types at a touch. For movement and rhythm keys; easy to press by accident."],
+  ["Quick", 1, "#ff9f40", 1.2, "A light press. For skills, reload and jump."],
+  ["Normal", 1.8, "#35d07f", 2.2, "How the keyboard comes. Good for typing and most keys."],
+  ["Deep", 2.6, "#4f9dff", 3, "A firm press. For grenades, abilities and weapons you do not want to waste."],
+  ["Safe", 3.6, "#a78bff", 4, "Almost all the way down. For keys you should not hit by accident, like Windows."],
+];
+const levelOf = mm => LEVELS.find(l => mm <= l[3]) || LEVELS[4];
+const COMMUNITY = [["Bongo cat", "68027a299b57f90fdffb7861cf9e48ea.gif"], ["Grin", "3ed3ec9f533158957a99bf295619f357.gif"], ["Running cat", "0d5e0a58806e5d1c45d06f88bbba9340.gif"], ["Fish", "0822b1528eadb26a85e540ffcd78889c.gif"], ["Ghost", "fe424daca5835ee747998a3348ba7f7d.gif"], ["Spaceship", "07e35b89c30344360ad7450b2de70008.gif"], ["Cyclist", "c4aaa4f04d7c4e3ea932ae766e480b61.gif"], ["Heartbeat", "e9a8063b1bf3b3d6c29e1bdd3f396390.gif"], ["Heart", "ae80140cb24061afecfd4810d6f98a18.gif"], ["Eye", "f9b62fde1d1dd1b86eb401e5ba99905f.gif"], ["Eclipse", "deabc86851f358987cb7ef17031244b7.gif"], ["Light", "ead8f440722df59e808f262ef64d3959.gif"], ["Glass", "cbca527c4277619f239332bd62cbb847.gif"], ["Spiders", "95ba1fd95606a7afed14b0f050cf4dab.gif"], ["Squares", "6a8d634c3bec553519859da78ff85ce2.gif"], ["Chase", "2f12260957035643eb9afe9e3b427c79.gif"], ["Arcs", "d068cf287eed55262072d0d8010631cb.gif"], ["Circles", "4ecda2a25fff83ec2eb9ba6632a5fe89.gif"], ["Dots", "43c975f9ac6adc39c678e5610b0e9b35.gif"], ["Spiral", "92d9bc2bf7ec40de3987cf5054d15280.gif"], ["Line", "c0d139b48e551db6b5582b07a2db1037.gif"], ["Points", "af03f008e2246186dfb3b709f018edec.gif"], ["Burst", "9a5dddd8e64bddd0d8ff52e75355130d.gif"], ["Ring", "6c7a5a1a695a0c4dab16e57f96def504.gif"], ["Loop", "e49f67e0de8bbb8e5f8f2ab486244c5c.gif"], ["Bars", "b04c74c8a48d4c7366cc3a41e3f37e24.gif"], ["Ribbon", "08fbd4d97f0b49baff90c688b97811a9.gif"], ["Stripes", "3fd88a50b0ad885ee2c79b28d73a70ae.gif"]];
+// Ready-made animations for the screen: name, frames, then what to draw for frame `i` at `t` (0 up to 1, and it
+// starts over). `c` is a 128 x 40 canvas, black, drawing in white.
+const chance = n => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); }; // random, but the same every time
+const TAU = Math.PI * 2, wave = (x, k = 1) => Math.sin(x * TAU * k);
+const dot = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); };
+const line = (c, ...p) => { c.beginPath(); p.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke(); };
+const ANIMS = [
+  ["Cat", 20, (c, t, i) => {
+    c.lineWidth = 4; c.lineCap = "round"; c.beginPath(); c.moveTo(78, 34); c.quadraticCurveTo(98, 36, 96 + 5 * wave(t), 14 + 2 * wave(t, 2)); c.stroke();
+    c.beginPath(); c.ellipse(66, 31, 17, 10 + .6 * wave(t), 0, 0, TAU); c.fill(); c.beginPath(); c.ellipse(52, 16, 12, 10, 0, 0, TAU); c.fill();
+    for (const s of [-1, 1]) { c.beginPath(); c.moveTo(52 + s * 3, 8); c.lineTo(52 + s * 11, 1 + (i % 10 === 4 && s > 0 ? 2 : 0)); c.lineTo(52 + s * 11, 13); c.fill(); }
+    c.fillStyle = "#000"; if (i > 16) { c.fillRect(45, 15, 5, 1); c.fillRect(54, 15, 5, 1); } else { c.fillRect(46, 13, 3, 4); c.fillRect(55, 13, 3, 4); }
+    c.fillRect(51, 19, 2, 1); c.fillRect(49, 21, 2, 1); c.fillRect(53, 21, 2, 1); c.fillRect(0, 39, 128, 1); c.fillRect(58, 33, 1, 6);
+  }],
+  ["Eyes", 40, (c, t, i) => {
+    const x = Math.round(14 * [0, 0, 1, 1, 0, -1, -1, 0][i / 5 | 0]), shut = i % 20 === 18 ? 3 : i % 20 === 17 || i % 20 === 19 ? 14 : 28;
+    for (const s of [-1, 1]) { c.beginPath(); c.roundRect(64 + s * 21 - 12 + x, 20 - shut / 2, 24, shut, Math.min(8, shut / 2)); c.fill(); }
+    if (shut === 28) for (const s of [-1, 1]) { c.fillStyle = "#000"; dot(c, 64 + s * 21 + x * 1.35 + 3, 14, 3); }
+  }],
+  ["Code rain", 36, (c, t) => {
+    for (let col = 0; col < 21; col++) {
+      const head = ((t * (1 + col % 2) + chance(col)) % 1) * 12, len = 3 + chance(col + 50) * 4;
+      for (let row = 0; row < 6; row++) { const back = (head - row + 12) % 12; if (back < len) for (let k = 0; k < 20; k++) if (chance(col * 97 + row * 31 + k + (back < 1 ? 7 : 0)) > (back < 1 ? .25 : .45)) c.fillRect(col * 6 + 1 + k % 4, row * 7 + (k >> 2), 1, 1); }
+    }
+  }],
+  ["Stars", 30, (c, t) => { for (let k = 0; k < 60; k++) { const z = (chance(k) + t) % 1, a = chance(k + 99) * TAU, r = 4 + z * z * 78; c.fillRect(64 + Math.cos(a) * r | 0, 20 + Math.sin(a) * r * .6 | 0, z > .6 ? 2 : 1, z > .6 ? 2 : 1); } }],
+  ["Cube", 30, (c, t) => {
+    const p = [0, 1, 2, 3, 4, 5, 6, 7].map(n => { const a = (n % 4 + t) * TAU / 4, y = n < 4 ? -11 : 11, z = Math.sin(a) * 16; return [64 + Math.cos(a) * 16 * (1 + z / 90), 20 + (y + z * .42) * (1 + z / 90)]; });
+    c.lineWidth = 1.6; for (let n = 0; n < 4; n++) { line(c, p[n], p[(n + 1) % 4]); line(c, p[n + 4], p[(n + 1) % 4 + 4]); line(c, p[n], p[n + 4]); }
+  }],
+  ["Fireworks", 40, (c, t) => { for (let k = 0; k < 5; k++) {
+    const q = (t + k / 5) % 1, x = 16 + 24 * [0, 3, 1, 4, 2][k], top = 10 + chance(k) * 8;
+    if (q < .3) c.fillRect(x, 40 - (40 - top) * q / .3 | 0, 1, 3);
+    else if (q < .85) { const b = (q - .3) / .55; for (let n = 0; n < 16; n++) { if (b > .6 && (n + (b * 20 | 0)) % 2) continue; const r = Math.sqrt(b) * (n % 2 ? 14 : 9); c.fillRect(x + Math.cos(n * TAU / 16) * r | 0, top + Math.sin(n * TAU / 16) * r + b * b * 8 | 0, b < .5 ? 2 : 1, b < .5 ? 2 : 1); } }
+  } }],
+  ["Night drive", 10, (c, t) => {
+    c.beginPath(); c.arc(64, 19, 15, Math.PI, 0); c.fill(); c.fillStyle = "#000"; for (const y of [9, 13, 16]) c.fillRect(44, y, 40, y > 12 ? 2 : 1);
+    c.fillStyle = "#fff"; c.fillRect(0, 19, 128, 1); for (let n = 0; n < 6; n++) c.fillRect(0, 19 + 21 * ((n + t) / 6) ** 2 | 0, 128, 1);
+    c.lineWidth = 1; for (let n = -7; n <= 7; n++) line(c, [64 + n * 9, 19], [64 + n * 34, 40]);
+  }],
+  ["Waves", 30, (c, t) => { c.lineWidth = 1.7; [[1, 9, 0], [2, 6, .3], [1, 12, .6]].forEach(([k, h, o]) => line(c, ...Array.from({ length: 65 }, (_, x) => [x * 2, 20 + h * wave(x / 64 * (k + 1) - t * (k === 2 ? -1 : 1) + o) * wave(x / 128)]))); }],
+  ["Heartbeat", 20, (c, t) => {
+    const beat = x => { x = (x + 640) % 64; return x < 20 ? 0 : x < 25 ? -3 : x < 28 ? 3 : x < 32 ? -15 : x < 36 ? 11 : x < 39 ? 0 : x < 47 ? -4 * Math.sin((x - 39) / 8 * Math.PI) : 0; };
+    c.lineWidth = 1.7; line(c, ...Array.from({ length: 129 }, (_, x) => [x, 22 + beat(x + t * 64)]));
+  }],
+  ["Equalizer", 40, (c, t) => { for (let k = 0; k < 16; k++) { const v = Math.abs(wave(t + chance(k), 2) * .5 + wave(t + chance(k + 30), 5) * .3 + wave(t + chance(k + 60), 3) * .3), n = 1 + v * 8 | 0; for (let y = 0; y < n; y++) c.fillRect(k * 8 + 1, 36 - y * 4, 6, 3); } }],
+  ["Snow", 40, (c, t) => {
+    for (let k = 0; k < 45; k++) { const y = (chance(k) + t * (1 + k % 2)) % 1 * 42 - 2, s = k % 5 ? 1 : 2; c.fillRect(chance(k + 200) * 128 + 3 * wave(t + chance(k + 9)) | 0, y | 0, s, s); }
+    c.beginPath(); c.moveTo(0, 40); for (let x = 0; x <= 128; x += 4) c.lineTo(x, 36 + 1.6 * wave(x / 128, 2)); c.lineTo(128, 40); c.fill();
+    for (const [x, h] of [[18, 17], [106, 21]]) for (let n = 0; n < 3; n++) { c.beginPath(); c.moveTo(x, 37 - h + n * h / 4); c.lineTo(x - 4 - n * 2, 37 - h + (n + 2) * h / 4); c.lineTo(x + 4 + n * 2, 37 - h + (n + 2) * h / 4); c.fill(); }
+  }],
+  ["Bouncing ball", 24, (c, t) => { c.fillRect(0, 38, 128, 2); for (let k = 0; k < 4; k++) { const q = (t - k * .022 + 1) % 1, x = 8 + 112 * (1 - Math.abs(1 - q * 2)); dot(c, x, 32 - 25 * Math.abs(wave(q, 2)), k ? 2.6 - k * .6 : 5); } }],
+];
+function drawAnim([, n, draw]) {
+  const c = new OffscreenCanvas(128, 40).getContext("2d", { willReadFrequently: true });
+  return { delay: 100, frames: Array.from({ length: n }, (_, i) => {
+    c.fillStyle = "#000"; c.fillRect(0, 0, 128, 40); c.fillStyle = c.strokeStyle = "#fff"; c.save(); draw(c, i / n, i); c.restore();
+    const p = c.getImageData(0, 0, 128, 40).data; return Array.from({ length: 5120 }, (_, j) => p[j * 4] / 2.55);
+  }) };
+}
+let anims = null; // each with its frames as the keyboard gets them, drawn when first shown
+const getAnims = () => anims ||= ANIMS.map(a => { const s = drawAnim(a); return { ...s, bits: s.frames.map(f => toBits(f, 50, false, false)) }; });
+function drawBits(canvas, hex) {
+  const ctx = canvas.getContext("2d"), img = ctx.createImageData(128, 40);
+  if (hex) for (let i = 0; i < 5120; i++) img.data.fill(parseInt(hex[i >> 2], 16) >> (3 - i % 4) & 1 ? 255 : 0, i * 4, i * 4 + 3), img.data[i * 4 + 3] = 255;
+  ctx.putImageData(img, 0, 0);
+}
+const SCREEN_ITEMS = [["clock", "Clock", "10:42"], ["date", "Date", "Wed 30 Dec"], ["media", "Now playing", "Song, artist, progress"], ["pc", "PC load", "CPU, GPU, memory"],
+  ["headset", "Headset battery", "Headset 88%"], ["keyboard", "Keyboard battery", "Keyboard 90%"], ["chatmix", "ChatMix", "Game and chat levels"], ["mic", "Mic", "Mic on, Mic muted"], ["wave", "Sound bars", "Move with what you hear"], ["profile", "Profile name", "FPS"], ["text", "Your text", "Anything you type"]];
+const G = {}; // keyboard name -> its card, selection and mode
+let gearData = null, gearBusy = 0, gearPick = null;
+
+// Two pages in one: the mixer, and #gear (the tray's "My gear" opens it).
+function showPage() {
+  const gear = location.hash === "#gear";
+  document.body.classList.toggle("gearPage", gear);
+  document.querySelectorAll("[data-page]").forEach(b => b.classList.toggle("on", (b.dataset.page === "gear") === gear));
+  if (gear) loadGear();
+}
+document.querySelectorAll("[data-page]").forEach(b => b.onclick = () => { location.hash = b.dataset.page; });
+addEventListener("hashchange", showPage);
+
+async function loadGear() {
+  const mine = gearBusy;
+  const j = await api("GET", "/api/v1/gear");
+  if (j && mine === gearBusy) { gearData = j; renderGear(); }
+}
+async function gearPut(name, what, body, method = "PUT") {
+  gearBusy++;
+  const j = await api(method, `/api/v1/gear/${encodeURIComponent(name)}/${what}`, body);
+  gearBusy++;
+  if (j && j.devices) { gearData = j; renderGear(); return j; }
+}
+async function themeSend(method, name, body) {
+  gearBusy++;
+  const j = await api(method, `/api/v1/themes/${encodeURIComponent(name)}`, body);
+  gearBusy++;
+  if (j) { gearData = j; renderGear(); }
+  return j;
+}
+const mmOf = (d, k) => ((d.actuation || d.storedActuation)[k] ?? 18) / 10;
+const rgbOf = (d, k) => "#" + (d.light.keys[k] || "ffffff");
+
+function gearCard(d) {
+  const g = { mode: "light", sel: new Set(), keys: {}, at: {}, undo: {}, box: {} };
+  g.el = document.createElement("div"); g.el.className = "gcard";
+  g.el.innerHTML = `<div class="profiles"><h3>Profiles<span class="note">Each has its own colors, actuation and screen. Add apps to one and the keyboard switches to it while they are in front.</span></h3>
+      <div class="cards" data-p="cards"></div>
+      <div class="line"><span data-p="when"></span><span data-p="apps" style="display:contents"></span><select data-p="link" aria-label="Use this profile with an app"></select><span class="gap"></span>
+        <button data-p="rename">Rename</button><button data-p="delete">Delete</button><button data-p="import" title="Adds the configurations SteelSeries GG has for this keyboard, with their actuation. Colors are not included.">Import from GG</button></div>
+      <span class="note" data-p="note"></span></div>
+    <div class="rail">
+      <section data-for="light"><h3><button data-mode="light">Color</button></h3><div class="body">
+        <div class="sw">${SWATCHES.map(c => `<button data-c="${c}" style="background:${c}" title="${c}" aria-label="${c}"></button>`).join("")}</div>
+        <label>Any color <input type="color" value="#ff8a3d"></label>
+        <label>Brightness <output></output><input type="range" min="0" max="100" step="5" data-g="bright"></label>
+        <button data-g="off" title="Stop using these colors and show the lighting stored in the keyboard">Keyboard's own lighting</button></div></section>
+      <section data-for="actuation"><h3><button data-mode="actuation">Actuation</button></h3><div class="body">
+        <label title="How far a key goes down before it types">Press depth <output></output><input type="range" min="0.1" max="4" step="0.1" data-g="mm"></label>
+        <button data-g="def">Back to 1.8 mm</button></div></section>
+      <section data-for="screen"><h3><button data-mode="screen">Screen</button></h3><div class="body">
+        <select data-s="mode" aria-label="What the screen shows"><option value="off">Keyboard's own</option><option value="live">Live info</option><option value="picture">Picture or GIF</option></select>
+        <div class="body" style="padding:0" data-s="look">
+          <label>Font <select data-set="font"><option value="clean">Clean</option><option value="tech">Tech</option><option value="mono">Mono</option></select></label>
+          <label title="Small items share a page. What is playing and PC load always get their own.">Items per page <select data-set="perPage"><option>1</option><option>2</option><option>3</option></select></label>
+          <label>Next page after <select data-set="pageSecs">${[3, 5, 10, 20, 30].map(n => `<option value="${n}">${n} s</option>`).join("")}</select></label>
+          <label class="check"><input type="checkbox" data-set="volume"> Show volume changes</label>
+          <label class="check"><input type="checkbox" data-set="invert"> Black on white</label></div>
+        <label data-s="idle" title="Saves the screen while you are away from the keyboard and mouse">Turn dark after <select data-set="idleMins">${[0, 2, 5, 10, 30].map(n => `<option value="${n}">${n ? n + " min" : "never"}</option>`).join("")}</select></label>
+        <span class="note" data-s="note"></span></div></section></div>
+    <div><div class="scr" data-s="panel"><canvas width="128" height="40" data-s="view" role="img" aria-label="What the keyboard's screen shows"></canvas>
+      <div data-s="live"><h4>Click to add. The numbers are the order.</h4>
+        <div class="picks">${SCREEN_ITEMS.map(([k, t, eg]) => `<button data-item="${k}"><b>${t}</b><span class="note">${eg}</span><i></i></button>`).join("")}</div>
+        <input type="text" maxlength="40" data-s="text" placeholder="Your text" aria-label="Your text"></div>
+      <div data-s="picture"><div class="line"><button data-s="choose">Use your own picture or GIF…</button><input type="file" accept="image/*" data-s="file" hidden>
+        <label data-s="tune">Brighter <input type="range" min="5" max="95" step="5" value="50" data-s="level" aria-label="How much of the picture is lit"></label>
+        <label data-s="tune"><input type="checkbox" data-s="dots"> Dots for shades</label>
+        <label data-s="tune"><input type="checkbox" data-s="fill"> Fill the screen</label>
+        <label data-s="tune"><input type="checkbox" data-s="invert"> Swap black and white</label></div>
+        <h4>Ready to use</h4><div class="picks shots">${ANIMS.map(([n], i) => `<button data-anim="${i}"><canvas width="128" height="40"></canvas><b>${n}</b></button>`).join("")}</div>
+        <details data-s="community"><summary>Community GIFs</summary><span class="note">Made by the community and collected at <a href="https://www.nlog.us/ps/steelseries_oled_gifs.html" target="_blank" rel="noreferrer">nlog.us</a>. They are not part of open-sonar: they load from that site while this is open.</span>
+          <div class="picks shots">${COMMUNITY.map(([n], i) => `<button data-gif="${i}"><img alt=""><b>${n}</b></button>`).join("")}</div></details></div></div>
+    <div class="kbbox"><div class="kb"></div></div>
+    <div class="gbar"><span>Select</span>${Object.keys(QUICK).map(n => `<button class="quick" data-q="${n}">${n}</button>`).join("")}<button class="quick" data-g="none">Clear</button><span class="note end" data-g="hint"></span></div>
+    <div class="presets"><div data-to="light"><h4>Your themes <button class="quick" data-undo="light">Undo</button></h4>
+        <div class="maker" data-g="maker" hidden></div><div class="picks" data-g="mine"></div>
+        <h4>Ready-made themes</h4>
+        <div class="picks">${THEMES.map(([n, how, c], i) => `<button data-theme="${i}"><span class="strip" style="background:${themeStrip(how, c.split(" "))}"></span><b>${n}</b></button>`).join("")}</div></div>
+      <div data-to="actuation"><h4>Kinds of press <span class="note">Click one to use it. The colors are the same on the keys above.</span> <button class="quick" data-undo="actuation">Undo</button></h4>
+        <div class="levels">${LEVELS.map(([n, mm, a,, why], i) => `<button data-level="${i}" style="--a:${a};--d:${mm * 25}%"><b>${n}<span>${mm} mm</span></b><span class="way"></span><span class="note">${why}</span></button>`).join("")}</div>
+        <h4>For your game</h4>
+        <div class="picks">${FEELS.map(([n, eg, why], i) => `<button data-feel="${i}"><svg aria-hidden="true"></svg><b>${n}</b><span class="note">${eg}</span><span class="note">${why}</span></button>`).join("")}</div></div></div></div>`;
+  const q = s => g.el.querySelector(s), kb = q(".kb");
+  let w = 0, h = 0;
+  ROWS.forEach((row, r) => {
+    let x = 0; const y = r + (r ? .25 : 0);
+    for (const k of row) {
+      if (typeof k === "string") { x += +k; continue; }
+      const [code, label, kw = 1] = k;
+      if (code === 0xfb && !d.lightKeys.includes(0x46)) x = 17.25; // no PrtSc block: it sits at the right edge
+      if (d.lightKeys.includes(code)) {
+        const b = document.createElement("button");
+        b.style.cssText = `--x:${x};--y:${y};--kw:${kw}`;
+        b.dataset.k = code; b.setAttribute("aria-label", label); b.innerHTML = `${esc(label)}<small></small>`;
+        kb.append(b); g.keys[code] = b; g.at[code] = { x: x + kw / 2, y }; g.box[code] = [x, y, kw];
+        w = Math.max(w, x + kw); h = y + 1;
+      }
+      x += kw;
+    }
+  });
+  for (const a of Object.values(g.at)) { a.x /= w; a.y /= h - 1; }
+  kb.style.setProperty("--w", w); kb.style.setProperty("--h", h);
+
+  // Click a key to select it, drag to select several. The first key decides: select or clear.
+  let drag = null;
+  const hit = e => { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest(".kb button"); return b && kb.contains(b) && !b.disabled ? +b.dataset.k : null; };
+  const set = k => { if (k === null) return; drag ? g.sel.add(k) : g.sel.delete(k); renderGear(); };
+  kb.onpointerdown = e => { const k = hit(e); if (k === null) return; drag = !g.sel.has(k); kb.setPointerCapture(e.pointerId); set(k); };
+  kb.onpointermove = e => { if (kb.hasPointerCapture(e.pointerId)) set(hit(e)); };
+  kb.onkeydown = e => { const k = +e.target.dataset.k; if ((e.key === " " || e.key === "Enter") && k) { e.preventDefault(); drag = !g.sel.has(k); set(k); } };
+  const picked = () => g.sel.size ? { keys: [...g.sel] } : {};
+  g.color = guard(q("input[type=color]")); g.bright = guard(q("[data-g=bright]")); g.mm = guard(q("[data-g=mm]"));
+  const sendColor = throttled(v => gearPut(d.name, "light", v));
+  const sendBright = throttled(() => gearPut(d.name, "light", { brightness: +g.bright.value }));
+  const sendMm = throttled(v => gearPut(d.name, "actuation", v));
+  const paintKeys = () => sendColor({ color: g.color.value, ...picked() }); // the keys selected now, not when it is sent
+  g.color.oninput = paintKeys; g.bright.oninput = () => { setText(g.bright.previousElementSibling, g.bright.value + "%"); sendBright(); };
+  g.el.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { g.color.value = b.dataset.c; paintKeys(); });
+  g.mm.oninput = () => { setText(g.mm.previousElementSibling, (+g.mm.value).toFixed(1) + " mm"); sendMm({ mm: +g.mm.value, ...picked() }); };
+  q("[data-g=def]").onclick = () => gearPut(d.name, "actuation", { mm: 1.8, ...picked() });
+  q("[data-g=off]").onclick = () => gearPut(d.name, "light", { off: true });
+  q("[data-g=none]").onclick = () => { g.sel.clear(); renderGear(); };
+  // Themes and game presets, for the selected keys or all. Undo goes back to what was there before the first
+  // one, also after trying several.
+  g.themes = THEMES.map(([, how, c]) => Object.fromEntries(d.lightKeys.map(k => [k, themeColor(how, c.split(" "), k, g.at[k] || { x: 0, y: 0 })])));
+  g.feels = FEELS.map(f => feelPoints(f, d.actuationKeys));
+  g.el.querySelectorAll("[data-feel]").forEach(b => { // a small keyboard with the depths as colors
+    const s = b.firstChild; s.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    s.innerHTML = Object.entries(g.box).map(([k, [x, y, kw]]) => `<rect x="${x + .06}" y="${y + .06}" width="${kw - .12}" height=".88" rx=".18" fill="${k in g.feels[b.dataset.feel] ? levelOf(g.feels[b.dataset.feel][k])[2] : "#2a2f38"}"/>`).join("");
+  });
+  const preset = async (what, field, all) => {
+    const c = now(), before = g.undo[what];
+    if (!before || before.profile !== c.activeProfile || before.left !== JSON.stringify(c[what])) {
+      const was = what === "light" ? c.light ? { colors: Object.fromEntries(c.lightKeys.map(k => [k, rgbOf(c, k)])) } : { off: true } : { points: Object.fromEntries(c.actuationKeys.map(k => [k, mmOf(c, k)])) };
+      g.undo[what] = { profile: c.activeProfile, was };
+    }
+    const undo = g.undo[what], j = await gearPut(d.name, what, { [field]: Object.fromEntries(Object.entries(all).filter(([k]) => !g.sel.size || g.sel.has(+k))) });
+    if (j) { undo.left = JSON.stringify(now()[what]); renderGear(); }
+  };
+  g.el.querySelectorAll("[data-theme]").forEach(b => b.onclick = () => preset("light", "colors", g.themes[b.dataset.theme]));
+  g.el.querySelectorAll("[data-feel]").forEach(b => b.onclick = () => preset("actuation", "points", g.feels[b.dataset.feel]));
+  g.el.querySelectorAll("[data-undo]").forEach(b => b.onclick = async () => { const what = b.dataset.undo; if (await gearPut(d.name, what, g.undo[what].was)) { delete g.undo[what]; renderGear(); } });
+  g.el.querySelectorAll("[data-level]").forEach(b => b.onclick = () => preset("actuation", "points", Object.fromEntries(d.actuationKeys.map(k => [k, LEVELS[b.dataset.level][1]]))));
+
+  // The user's own themes. `g.edit` is the one being made: the keys on the page show it before it is saved.
+  g.colorsOf = t => t.how === "keys" ? Object.fromEntries(Object.entries(t.keys).filter(([k]) => d.lightKeys.includes(+k)).map(([k, c]) => [k, "#" + c]))
+    : Object.fromEntries(d.lightKeys.map(k => [k, themeColor(t.how, t.colors.map(c => "#" + c), k, g.at[k] || { x: 0, y: 0 })]));
+  const HOWS = [["right", "Left to right"], ["down", "Top to bottom"], ["diagonal", "Diagonal"], ["mix", "Scattered"], ["caps", "Letters, others, accents"], ["keys", "The colors on the keyboard now"]];
+  const maker = q("[data-g=maker]"), drawMaker = () => {
+    const t = g.edit; maker.hidden = !t; renderGear(); if (!t) return;
+    maker.innerHTML = `<div class="line"><input type="text" maxlength="40" value="${esc(t.name)}" placeholder="Name your theme" aria-label="Theme name"><select aria-label="How the colors lie on the keys">${HOWS.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></div>
+      <div class="line">${t.how === "keys" ? "Saves the color of every key as it is now." : t.colors.map((c, i) => `<label><input type="color" value="#${c}" data-i="${i}" aria-label="Color ${i + 1}">${t.how === "caps" ? ["Letters", "Others", "Accents"][i] : ""}</label>`).join("") + (t.how === "caps" ? "" : `<button data-m="more" ${t.colors.length > 5 ? "disabled" : ""}>+ Color</button><button data-m="less" ${t.colors.length < 3 ? "disabled" : ""}>− Color</button>`)}</div>
+      <div class="strip"></div>
+      <div class="line"><button class="go" data-m="save">Save and use</button><button data-m="cancel">Cancel</button>${t.old ? `<button data-m="delete" style="margin-left:auto">Delete theme</button>` : ""}</div>`;
+    const strip = () => { maker.querySelector(".strip").style.background = stripOf(t); };
+    strip(); maker.querySelector("select").value = t.how;
+    maker.querySelector("[type=text]").oninput = e => { t.name = e.target.value; };
+    maker.querySelector("select").onchange = e => {
+      t.how = e.target.value;
+      if (t.how === "keys") t.keys = Object.fromEntries(d.lightKeys.map(k => [k, now().light ? rgbOf(now(), k).slice(1) : "ffffff"]));
+      if (t.how === "caps") t.colors = [...t.colors, "ffffff", "ff8a3d"].slice(0, 3);
+      drawMaker();
+    };
+    maker.querySelectorAll("[data-i]").forEach(e => e.oninput = () => { t.colors[e.dataset.i] = e.value.slice(1); strip(); renderGear(); });
+    maker.querySelectorAll("[data-m]").forEach(b => b.onclick = async () => {
+      const m = b.dataset.m;
+      if (m === "more") t.colors.push(t.colors.at(-1));
+      if (m === "less") t.colors.pop();
+      if (m === "cancel") g.edit = null;
+      if (m === "delete") { if (!await ask(`Delete the theme "${t.old}"?`, { text: "Keyboards that use its colors keep them.", ok: "Delete" })) return; if (!await themeSend("DELETE", t.old)) return; g.edit = null; }
+      if (m === "save") {
+        if (!t.name.trim()) return maker.querySelector("[type=text]").focus();
+        if (!await themeSend("PUT", t.name.trim(), { ...(t.old ? { replaces: t.old } : {}), how: t.how, ...(t.how === "keys" ? { keys: t.keys } : { colors: t.colors }) })) return;
+        g.edit = null; preset("light", "colors", g.colorsOf(t));
+      }
+      drawMaker();
+    });
+  };
+  q("[data-g=mine]").onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const t = gearData.themes[b.dataset.mine ?? b.dataset.edit];
+    if (b.dataset.mine) return preset("light", "colors", g.colorsOf(t));
+    g.edit = t ? { ...structuredClone(t), old: t.name } : { name: "", how: "right", colors: ["ff2d87", "7a3cff", "2d6bff"], keys: {} };
+    if (!g.edit.colors.length) g.edit.colors = ["ff2d87", "2d6bff"]; // was a color per key
+    drawMaker(); maker.querySelector("[type=text]").focus();
+  };
+  g.el.querySelectorAll("[data-q]").forEach(b => b.onclick = () => { QUICK[b.dataset.q].filter(k => g.keys[k] && !g.keys[k].disabled).forEach(k => g.sel.add(k)); renderGear(); });
+  g.el.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { g.mode = b.dataset.mode; g.sel.clear(); renderGear(); });
+
+  // The keyboard's screen: 128 x 40 pixels, each on or off.
+  const s = n => q(`[data-s=${n}]`), sendScreen = body => gearPut(d.name, "screen", body);
+  const sendPicture = throttled(() => sendScreen({ mode: "picture", delayMs: g.source.delay, frames: g.source.frames.map(f => toBits(f, +s("level").value, s("invert").checked, s("dots").checked)) }));
+  const load = async file => {
+    try { g.source = { ...await readPicture(file, s("fill").checked), file, profile: now().activeProfile }; g.screenNote = ""; sendPicture(); }
+    catch { g.screenNote = "This file could not be read as a picture."; renderGear(); }
+  };
+  const useAnim = i => { g.source = { ...getAnims()[i], id: "a" + i, profile: now().activeProfile }; g.screenNote = ""; s("level").value = 50; s("invert").checked = s("dots").checked = false; sendPicture(); };
+  s("mode").onchange = e => {
+    const mode = e.target.value; e.target.blur();
+    if (mode === "picture" && !now().screen.frames) return useAnim(0); // nothing to show yet
+    sendScreen({ mode });
+  };
+  g.el.querySelectorAll("[data-anim]").forEach(b => b.onclick = () => useAnim(+b.dataset.anim));
+  // Community GIFs: fetched by open-sonar when the list is opened, two at a time.
+  s("community").ontoggle = async () => {
+    if (!s("community").open || g.gifs) return;
+    g.gifs = []; let next = 0, failed = 0;
+    const work = async () => { while (next < COMMUNITY.length) {
+      const i = next++, answer = await fetch(`/api/v1/community-gifs/${COMMUNITY[i][1]}`).catch(() => null), b = q(`[data-gif="${i}"]`);
+      if (!answer?.ok) { b.hidden = true; failed++; continue; }
+      g.gifs[i] = await answer.blob(); b.querySelector("img").src = URL.createObjectURL(g.gifs[i]);
+    } };
+    await Promise.all([work(), work()]);
+    if (failed === COMMUNITY.length) { g.gifs = null; s("community").open = false; g.el.querySelectorAll("[data-gif]").forEach(b => { b.hidden = false; }); say("nlog.us could not be reached. Try again later."); }
+  };
+  g.el.querySelectorAll("[data-gif]").forEach(b => b.onclick = async () => { const f = g.gifs?.[b.dataset.gif]; if (f) { await load(f); if (g.source) { g.source.id = "g" + b.dataset.gif; renderGear(); } } });
+  // The previews move while they are on screen.
+  let beat = 0;
+  setInterval(() => { if (document.hidden || !s("picture").offsetParent) return; beat++; g.el.querySelectorAll("[data-anim]").forEach(b => { const f = getAnims()[b.dataset.anim].bits; drawBits(b.firstChild, f[beat % f.length]); }); }, 100);
+  s("choose").onclick = () => s("file").click();
+  s("file").oncancel = renderGear;
+  s("file").onchange = e => { const file = e.target.files[0]; e.target.value = ""; if (file) load(file); };
+  s("level").oninput = s("invert").onchange = s("dots").onchange = sendPicture; s("fill").onchange = () => load(g.source.file);
+  g.el.querySelectorAll("[data-item]").forEach(b => b.onclick = () => {
+    const k = b.dataset.item, items = now().screen.items;
+    if (items.includes(k) && items.length === 1) return; // something has to be shown
+    sendScreen({ items: items.includes(k) ? items.filter(i => i !== k) : [...items, k] });
+    if (k === "text" && !items.includes(k)) setTimeout(() => s("text").focus(), 300);
+  });
+  guard(s("text")); s("text").oninput = throttled(() => sendScreen({ text: s("text").value }));
+  g.el.querySelectorAll("[data-set]").forEach(e => e.onchange = () => {
+    const v = e.type === "checkbox" ? e.checked : e.dataset.set === "font" ? e.value : +e.value;
+    e.blur(); sendScreen({ [e.dataset.set]: v });
+  });
+
+  // Profiles. `now` is the keyboard as last loaded: `d` is only its first look.
+  const p = n => q(`[data-p=${n}]`), now = () => gearData.devices.find(x => x.name === d.name) || d;
+  const change = (body, method, name = now().activeProfile) => gearPut(d.name, `profiles/${encodeURIComponent(name)}`, body, method);
+  guard(p("link"));
+  p("cards").onclick = async e => {
+    const b = e.target.closest("button"); if (!b) return;
+    const pick = now().profiles[b.dataset.i];
+    if (pick) { if (pick.name !== now().activeProfile) { await change({ active: true }, "PUT", pick.name); renderGear(); } return; }
+    const name = await ask("New profile", { text: `Starts as a copy of "${now().activeProfile}". Then give it its own colors, actuation and screen.`, value: "", ok: "Create" });
+    if (name && await gearPut(d.name, "profiles", { name, from: now().activeProfile }, "POST") && !gearData.ggRunning) change({ active: true }, "PUT", name);
+  };
+  p("rename").onclick = async () => { const old = now().activeProfile, name = await ask("Rename profile", { value: old, ok: "Rename" }); if (name && name !== old) change({ name }, "PUT", old); };
+  p("delete").onclick = async () => { const name = now().activeProfile; if (await ask(`Delete "${name}"?`, { text: "Its colors, actuation, screen and apps go with it.", ok: "Delete" })) change(undefined, "DELETE", name); };
+  const apps = () => now().profiles.find(x => x.name === now().activeProfile).apps;
+  p("link").onchange = async e => {
+    let exe = e.target.value; const name = now().activeProfile; e.target.blur();
+    if (exe === "?") exe = await ask("Which program?", { text: "The name of its file, as in Task Manager under Details. For example: game.exe", value: "", ok: "Add" });
+    if (exe) change({ apps: [...now().profiles.find(x => x.name === name).apps, /\.exe$/i.test(exe) ? exe : exe + ".exe"] }, "PUT", name);
+    p("link").value = "";
+  };
+  p("apps").onclick = e => { const b = e.target.closest("[data-exe]"); if (b) change({ apps: apps().filter(a => a !== b.dataset.exe) }); };
+  p("import").onclick = async () => {
+    const j = await gearPut(d.name, "import-gg", undefined, "POST");
+    if (j) { g.imported = j.imported ? `Added ${j.imported} from GG.` : "Nothing new in GG."; renderGear(); }
+  };
+  return g;
+}
+
+// A picture file as gray values of 128 x 40 pixels: up to 40 frames, evenly spread over a GIF.
+async function readPicture(file, fill) {
+  const c = new OffscreenCanvas(128, 40).getContext("2d", { willReadFrequently: true });
+  const gray = (img, w, h) => {
+    const k = Math[fill ? "max" : "min"](128 / w, 40 / h);
+    c.fillStyle = "#000"; c.fillRect(0, 0, 128, 40);
+    c.drawImage(img, (128 - w * k) / 2, (40 - h * k) / 2, w * k, h * k);
+    const p = c.getImageData(0, 0, 128, 40).data;
+    return Array.from({ length: 5120 }, (_, i) => (p[i * 4] * .3 + p[i * 4 + 1] * .59 + p[i * 4 + 2] * .11) / 2.55);
+  };
+  if (file.type === "image/gif" && window.ImageDecoder) {
+    const dec = new ImageDecoder({ data: await file.arrayBuffer(), type: file.type });
+    await dec.tracks.ready; await dec.completed;
+    const all = [], ends = []; let total = 0;
+    for (let i = 0; i < Math.min(dec.tracks.selectedTrack.frameCount, 400); i++) {
+      const { image } = await dec.decode({ frameIndex: i });
+      all.push(gray(image, image.displayWidth, image.displayHeight));
+      ends.push(total += (image.duration || 100000) / 1000);
+      image.close();
+    }
+    dec.close();
+    // The keyboard gets at most 10 pictures a second: a very short, fast GIF plays slower rather than standing still.
+    const n = Math.min(all.length, 40, Math.max(8, Math.floor(total / 100)));
+    return { delay: Math.min(10000, Math.max(100, Math.round(total / n))), frames: Array.from({ length: n }, (_, i) => all[ends.findIndex(e => e > i * total / n)]) };
+  }
+  const img = await createImageBitmap(file);
+  return { delay: 100, frames: [gray(img, img.width, img.height)] };
+}
+// Gray values to on/off pixels as hex, 8 pixels per byte. `level`: percent; higher lights more pixels.
+// `dots`: spread the rounding over the pixels around, so that shades become more or fewer dots.
+function toBits(gray, level, invert, dots) {
+  const v = gray.slice();
+  if (dots) for (let i = 0; i < 5120; i++) {
+    const on = v[i] > 100 - level, off = v[i] - (on ? 100 : 0), x = i % 128, add = (j, k) => { if (j < 5120) v[j] += off * k / 16; };
+    v[i] = on ? 101 : -1;
+    if (x < 127) { add(i + 1, 7); add(i + 129, 1); } if (x) add(i + 127, 3); add(i + 128, 5);
+  }
+  let hex = "";
+  for (let i = 0; i < 5120; i += 8) {
+    let b = 0;
+    for (let j = 0; j < 8; j++) b = b * 2 + (v[i + j] > 100 - level !== invert ? 1 : 0);
+    hex += b.toString(16).padStart(2, "0");
+  }
+  return hex;
+}
+function renderScreen(g, d, off) {
+  const s = n => g.el.querySelector(`[data-s=${n}]`), c = d.screen;
+  if (g.source && g.source.profile !== d.activeProfile) g.source = null; // it belongs to another profile
+  s("mode").disabled = off;
+  if (document.activeElement !== s("mode") && !isOpen(s("mode"))) s("mode").value = c.mode;
+  const live = c.mode === "live";
+  s("live").hidden = s("look").hidden = !live; s("picture").hidden = c.mode !== "picture"; s("idle").hidden = c.mode === "off";
+  g.el.querySelectorAll("[data-item]").forEach(b => { const n = c.items.indexOf(b.dataset.item); b.className = n < 0 ? "" : "on"; b.setAttribute("aria-pressed", n >= 0); setText(b.lastChild, n < 0 ? "" : n + 1); });
+  s("text").hidden = !c.items.includes("text"); if (free(s("text"))) s("text").value = c.text;
+  g.el.querySelectorAll("[data-set]").forEach(e => {
+    const v = c[e.dataset.set]; e.disabled = off;
+    if (e.type === "checkbox") e.checked = v; else if (document.activeElement !== e && !isOpen(e)) e.value = v;
+  });
+  s("panel").querySelectorAll("button, input").forEach(e => { e.disabled = off; });
+  g.el.querySelectorAll("[data-s=tune]").forEach(e => { e.hidden = !g.source; }); // only while the original is at hand
+  if (g.source && !g.source.file) s("fill").parentElement.hidden = true;
+  g.el.querySelectorAll("[data-anim], [data-gif]").forEach(b => { b.classList.toggle("on", !!g.source && g.source.id === (b.dataset.anim ? "a" + b.dataset.anim : "g" + b.dataset.gif)); });
+  setText(s("note"), g.screenNote || (c.mode === "off" ? "The keyboard shows its own screen." : c.now ? "Shown while open-sonar runs." : off ? "" : "Sending…"));
+  drawBits(s("view"), c.now);
+}
+
+function renderGear() {
+  const { devices, ggRunning } = gearData;
+  const d = devices.find(d => d.name === gearPick) || devices.find(d => d.lightKeys.length) || devices[0];
+  const list = $("gearList");
+  const about = d => {
+    const bits = [];
+    if (d.link) bits.push(d.link === "cable" ? "on its cable" : "on 2.4 GHz");
+    if (d.kind === "headset" && S && S.headset) bits.push(S.headset.connected ? `${S.headset.battery}%` : "off");
+    if (d.battery !== null) bits.push(`${d.battery}%${d.charging ? " charging" : ""}`);
+    if (!d.supported) bits.push("no controls yet");
+    return bits.join(", ") || d.kind;
+  };
+  while (list.children.length > devices.length) list.lastChild.remove();
+  devices.forEach((x, i) => {
+    const b = list.children[i] || list.appendChild(Object.assign(document.createElement("button"), { innerHTML: `<b></b><span class="note"></span>` }));
+    setText(b.firstChild, x.name); setText(b.lastChild, about(x));
+    b.className = x === d ? "on" : ""; b.onclick = () => { gearPick = x.name; renderGear(); };
+  });
+  $("hsPanel").hidden = !(d && d.kind === "headset" && d.supported);
+  const box = $("gear");
+  if (!d || !d.lightKeys.length) {
+    const text = !d ? "No SteelSeries device found." : d.supported ? "" : "open-sonar recognizes this device but has no controls for it yet.";
+    if (box.textContent !== text || box.children.length) box.textContent = text;
+    return;
+  }
+  const g = G[d.name] ||= gearCard(d);
+  if (box.firstChild !== g.el) box.replaceChildren(g.el);
+  const act = d.actuationKeys.length > 0, off = ggRunning || !d.link;
+  if (g.mode === "screen" && !d.screen) g.mode = "light";
+  const light = g.mode !== "actuation";
+  g.el.querySelectorAll("[data-for]").forEach(e => { const on = e.dataset.for === g.mode; e.className = on ? "on" : ""; e.querySelector(".body").hidden = !on; });
+  g.el.querySelectorAll("[data-mode]").forEach(b => { b.setAttribute("aria-expanded", b.dataset.mode === g.mode); b.disabled = b.dataset.mode === "actuation" && !act; b.title = b.disabled ? "Not known for this keyboard" : ""; });
+  g.el.querySelectorAll("[data-for] .body input, [data-for] .body button").forEach(e => { e.disabled = off; });
+  if (!d.light) g.bright.disabled = true; // the keyboard's own lighting has its own brightness
+  g.el.querySelector("[data-for=screen]").hidden = !d.screen;
+  const screen = g.mode === "screen";
+  g.el.querySelector(".kbbox").hidden = screen; g.el.querySelector("[data-s=panel]").hidden = !screen;
+  if (d.screen) renderScreen(g, d, off);
+  renderProfile(g, d, ggRunning);
+  setText(g.el.querySelector("[data-g=hint]"), d.error || (ggRunning ? "SteelSeries GG is running and owns the keyboard. Quit GG to change it here." : !d.link ? "The keyboard is off or asleep." :
+    (g.mode === "screen" ? "" : g.sel.size ? `Changes the ${g.sel.size} selected key${g.sel.size > 1 ? "s" : ""}.` : "Changes every key. Click or drag over keys to change only those.") + (d.tested ? "" : " Not confirmed on this model yet.")));
+  g.bright.step = d.ownLevel ? 10 : 5; g.bright.title = d.ownLevel ? "For all profiles. On the keyboard: SteelSeries key + F11 or F12." : "";
+  if (free(g.bright)) { g.bright.value = d.light ? d.light.brightness : 100; setText(g.bright.previousElementSibling, g.bright.value + "%"); }
+  const first = g.sel.size ? [...g.sel][0] : 0x04;
+  if (free(g.mm)) { g.mm.value = mmOf(d, first); setText(g.mm.previousElementSibling, mmOf(d, first).toFixed(1) + " mm"); }
+  const kb = g.el.querySelector(".kb");
+  const edited = g.edit && g.mode === "light" ? g.colorsOf(g.edit) : null;
+  kb.classList.toggle("lit", light && !!(d.light || edited)); kb.classList.toggle("depth", !light);
+  for (const [k, b] of Object.entries(g.keys)) {
+    const adj = d.actuationKeys.includes(+k);
+    b.disabled = !light && !adj;
+    b.classList.toggle("sel", g.sel.has(+k));
+    if (light && (d.light || edited)) b.style.setProperty("--k", edited ? edited[k] || "#ffffff" : rgbOf(d, k)); else b.style.removeProperty("--k");
+    b.style.setProperty("--d", mmOf(d, k) * 25 + "%"); b.style.setProperty("--a", levelOf(mmOf(d, k))[2]);
+    setText(b.querySelector("small"), !light && adj ? mmOf(d, k).toFixed(1) : "");
+  }
+  g.el.querySelectorAll("[data-to]").forEach(e => { e.hidden = e.dataset.to !== g.mode; });
+  const same = colors => !!d.light && Object.entries(colors).every(([k, c]) => rgbOf(d, k) === c);
+  setHTML(g.el.querySelector("[data-g=mine]"), gearData.themes.map((t, i) => { const on = same(g.colorsOf(t)); return `<div class="mine"><button data-mine="${i}" class="${on ? "on" : ""}" aria-pressed="${on}"><span class="strip" style="background:${stripOf(t)}"></span><b>${esc(t.name)}</b></button><button class="edit" data-edit="${i}" aria-label="Edit ${esc(t.name)}">Edit</button></div>`; }).join("") + `<button class="add" data-new>+ New theme</button>`);
+  g.el.querySelectorAll(".presets button, .presets input, .presets select").forEach(e => { e.disabled = off; });
+  const mark = (b, on) => { b.className = on ? "on" : ""; b.setAttribute("aria-pressed", on); };
+  g.el.querySelectorAll("[data-theme]").forEach(b => mark(b, same(g.themes[b.dataset.theme])));
+  g.el.querySelectorAll("[data-feel]").forEach(b => mark(b, Object.entries(g.feels[b.dataset.feel]).every(([k, mm]) => mmOf(d, k) === mm)));
+  const depths = (g.sel.size ? [...g.sel] : d.actuationKeys).filter(k => d.actuationKeys.includes(k)).map(k => mmOf(d, k));
+  g.el.querySelectorAll("[data-level]").forEach(b => mark(b, depths.length > 0 && depths.every(mm => mm === LEVELS[b.dataset.level][1])));
+  g.el.querySelectorAll("[data-undo]").forEach(b => { b.hidden = g.undo[b.dataset.undo]?.profile !== d.activeProfile; });
+  g.el.querySelectorAll(".gbar > :not(.end)").forEach(e => { e.hidden = screen; });
+  g.el.querySelectorAll("[data-q]").forEach(b => { b.disabled = !QUICK[b.dataset.q].some(k => g.keys[k] && !g.keys[k].disabled); });
+}
+function renderProfile(g, d, ggRunning) {
+  const p = n => g.el.querySelector(`[data-p=${n}]`), mine = d.profiles.find(x => x.name === d.activeProfile);
+  const known = S ? S.apps.filter(a => /.\.exe$/i.test(a.exe)) : [];
+  const nameOf = exe => { const a = known.find(a => a.exe.toLowerCase() === exe); return a ? a.name : exe; };
+  const icon = exe => known.some(a => a.exe.toLowerCase() === exe) ? `<img alt="" src="/api/v1/apps/${encodeURIComponent(exe)}/icon" onerror="this.remove()">` : "";
+  const inUse = d.linkedProfile || d.activeProfile, off = ggRunning ? "disabled" : "";
+  setHTML(p("cards"), d.profiles.map((x, i) => `<button data-i="${i}" class="${x === mine ? "on" : ""} ${x.name === inUse ? "live" : ""}" aria-pressed="${x === mine}" ${off}>${x.name === inUse ? `<span class="now">ON NOW</span>` : ""}<b>${d.ownLevel && i < 5 && d.profiles.length > 1 ? `<i title="C${i + 1} on the keyboard. SteelSeries key + F9 goes to the next one.">C${i + 1}</i>` : ""}${esc(x.name)}</b>
+      <span class="strip" ${x.light ? `style="background:${themeStrip("right", rowOf(x.light.keys))}"` : ""}></span><span class="who">${x.apps.length ? x.apps.slice(0, 6).map(icon).join("") + (x.apps.length === 1 ? esc(nameOf(x.apps[0])) : `${x.apps.length} apps`) : "No apps"}</span></button>`).join("") + `<button class="add" ${off}><b>+ New profile</b></button>`);
+  setText(p("when"), mine.apps.length ? `"${mine.name}" turns on with:` : `"${mine.name}" is used when no other profile's app is in front.`);
+  p("delete").disabled = d.profiles.length < 2;
+  setHTML(p("apps"), mine.apps.map(a => `<button class="chip" data-exe="${esc(a)}" title="Stop using this profile with ${esc(a)}">${icon(a)}${esc(nameOf(a))} ✕</button>`).join(""));
+  const owner = exe => d.profiles.find(x => x !== mine && x.apps.includes(exe));
+  setOptions(p("link"), `<option value="">+ Add an app</option>` + known.map(a => [a.exe.toLowerCase(), a.name]).filter(([exe]) => !mine.apps.includes(exe)).map(([exe, n]) => `<option value="${esc(exe)}">${esc(n)}${owner(exe) ? ` (now in ${esc(owner(exe).name)})` : ""}</option>`).join("") + `<option value="?">Another program…</option>`, "");
+  setText(p("note"), d.linkedProfile && d.linkedProfile !== d.activeProfile ? `"${d.linkedProfile}" is on now, because its app is in front. What you change here goes to "${d.activeProfile}".` : g.imported || "");
+}
+setInterval(() => { if (location.hash === "#gear" && !document.hidden) loadGear(); }, 1000);
+// The screen preview keeps up while it is open.
+setInterval(() => { if (location.hash === "#gear" && !document.hidden && Object.values(G).some(g => g.el.isConnected && g.mode === "screen")) loadGear(); }, 500);
+showPage();
+
+// Headset settings: each control sends only its own field.
+document.querySelector('[data-hs="autoOffMinutes"]').innerHTML = [0, 1, 5, 10, 15, 30, 60, 90].map(m => `<option value="${m}">${m ? m + " min" : "never"}</option>`).join("");
+document.querySelectorAll("[data-hs]").forEach(el => {
+  guard(el);
+  const value = () => el.type === "checkbox" ? el.checked : +el.value;
+  const send = throttled(() => act("PUT", "/api/v1/headset/settings", { [el.dataset.hs]: value() }));
+  el.onchange = () => { if (el.type === "range") setText(el.parentElement.querySelector("output"), el.value); send(); };
+  if (el.type === "range") el.oninput = el.onchange; // the others fire both events for one change
+});
+// Hotkeys: one row per action; a change is sent when the field loses focus or Enter is pressed.
+const HOTKEYS = [["micMute", "Mute / unmute mic"], ["gameUp", "Game volume up"], ["gameDown", "Game volume down"],
+  ["mediaUp", "Media volume up"], ["mediaDown", "Media volume down"], ["cycleOutput", "Game + Media: next output (Nova 7 / TV)"]];
+$("hkGrid").innerHTML = HOTKEYS.map(([a, l]) => `<span>${l}</span><input id="hk-${a}" spellcheck="false">`).join("");
+for (const [action] of HOTKEYS) {
+  const inp = guard($("hk-" + action));
+  inp.onchange = () => act("PUT", "/api/v1/hotkeys", { keys: { [action]: inp.value.trim() || null } });
+  // Pressing a combination fills it in; typing it still works.
+  inp.onkeydown = e => {
+    if (e.key === "Enter") return inp.blur();
+    if (!(e.ctrlKey || e.altKey || e.metaKey) || e.getModifierState("AltGraph")) return;
+    const key = /^(Key[A-Z]|Digit\d)$/.test(e.code) ? e.code.slice(-1) : /^F\d+$/.test(e.code) ? e.code
+      : { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", PageUp: "PgUp", PageDown: "PgDn", Home: "Home", End: "End", Space: "Space", Insert: "Insert", Delete: "Delete" }[e.code];
+    if (!key || (e.ctrlKey && !e.altKey && !e.shiftKey && /^[ACVXZ]$/.test(key))) return; // copy, paste and undo keep working
+    e.preventDefault();
+    inp.value = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+");
+    inp.onchange();
+  };
+}
+guard($("hkOn")).onchange = () => act("PUT", "/api/v1/hotkeys", { enabled: $("hkOn").checked });
+guard($("duckOn")).onchange = () => act("PUT", "/api/v1/ducking", { enabled: $("duckOn").checked });
+guard($("duckGame")).onchange = () => act("PUT", "/api/v1/ducking", { game: $("duckGame").checked });
+{ const send = throttled(v => act("PUT", "/api/v1/ducking", { amountDb: v })); guard($("duckDb")).oninput = () => { setText($("duckDbOut"), `−${$("duckDb").value} dB`); send(+$("duckDb").value); }; }
+guard($("surroundOn")).onchange = () => act("PUT", "/api/v1/surround", { enabled: $("surroundOn").checked });
+guard($("hsEqProfile"));
+$("hsOther").lastElementChild.onclick = () => act("PUT", "/api/v1/channels/mic", { device: S.inputs.find(d => !d.internal && /Arctis Nova 7/i.test(d.name)).id });
+$("hsMicEq").onclick = () => { location.hash = ""; openEditor("mic"); cards.mic?.el.scrollIntoView({ block: "center" }); };
+$("hsEqWrite").onclick = () => {
+  const v = $("hsEqProfile").value; if (!v) return say("Pick one of your profiles first.");
+  const [channel, profile] = [v.slice(0, v.indexOf("/")), v.slice(v.indexOf("/") + 1)];
+  act("PUT", "/api/v1/headset/eq", { channel, profile });
+};
+$("hsEqFlat").onclick = () => act("PUT", "/api/v1/headset/eq", { flat: true });
+guard($("notifications")).onchange = () => act("PUT", "/api/v1/notifications", { enabled: $("notifications").checked });
+guard($("manageDefaults")).onchange = () => act("PUT", "/api/v1/manage-defaults", { enabled: $("manageDefaults").checked });
+guard($("mirrorMute")).onchange = () => act("PUT", "/api/v1/mirror-headset-mute", { enabled: $("mirrorMute").checked });
+guard($("default")).onchange = () => act("PUT", "/api/v1/default-channel", { channel: $("default").value || null });
+// On/off buttons: read the state first. If the page was showing an old value (e.g. a tab left in
+// the background), show the real one instead of flipping it; otherwise send the explicit opposite.
+async function flip(get, path) {
+  const shown = get(S);
+  lastAction = ++seq;
+  const fresh = await api("GET", "/api/v1/state");
+  if (!fresh) return;
+  if (get(fresh) !== shown) { S = fresh; render(); return; }
+  await act("PUT", path, { enabled: !shown });
+}
+$("eq").onclick = () => flip(s => s.eq.enabled, "/api/v1/eq");
+$("enabled").onclick = () => flip(s => s.enabled, "/api/v1/enabled");
+// "Move channels off Sonar": outputs to the Nova 7 (else the first real output), the mic likewise.
+const realDevice = list => {
+  const ok = list.filter(d => !d.internal);
+  return ok.find(d => /Arctis Nova 7/i.test(d.name)) || ok[0];
+};
+$("banners").onclick = async e => {
+  if (e.target.id !== "leaveSonar") return;
+  const on = S.sonar.channelsOnSonar, out = realDevice(S.outputs), inp = realDevice(S.inputs), body = {};
+  if (on.some(c => c !== "mic")) { if (!out) return say("No output device to move to."); body.output = out.id; }
+  if (on.includes("mic")) { if (!inp) return say("No input device to move to."); body.input = inp.id; }
+  const to = [body.output && `outputs to ${out.name}`, body.input && `mic to ${inp.name}`].filter(Boolean).join(", ");
+  if (!await ask(`Move ${on.map(cap).join(", ")} off Sonar?`, { text: `${cap(to)}. GG and Windows' default devices are not changed. You can pick other devices on each channel afterwards.`, ok: "Move" })) return;
+  await act("POST", "/api/v1/leave-sonar", body);
+};
+$("reset").onclick = async () => {
+  if (!await ask("Turn routing off?", { text: "Every app goes back to the device it used before.", ok: "Turn off" })) return;
+  await act("POST", "/api/v1/reset-routing"); setTimeout(poll, 500);
+};
+
+// ---- EQ editor for one channel's selected profile (presets / Sonar's profiles: copy first) ----
+let editing = null, editingId = null; // channel, and the profile the editor shows
+function closeEditor() { editing = editingId = null; $("eqEditor").innerHTML = ""; }
+async function openEditor(ch) {
+  const moved = editing !== ch, c = S.channels.find(x => x.id === ch);
+  editing = ch; editingId = c && c.profile ? c.profile.id : null;
+  if (!c || !c.profile) { $("eqEditor").innerHTML = ""; return; }
+  const p = await api("GET", `/api/v1/profiles/${ch}/${encodeURIComponent(c.profile.id)}`);
+  if (!p || editing !== ch || editingId !== p.id) return; // failed, or closed or switched meanwhile
+  const mine = p.source === "user";
+  const hz = f => f >= 1000 ? (f / 1000) + "k" : f;
+  cards[ch].el.after($("eqEditor")); // right under the channel it belongs to
+  $("eqEditor").style.borderTop = `3px solid ${color(ch)}`;
+  $("eqEditor").innerHTML = `
+    <div class="top">
+      <b style="flex:1">${esc(c.label)} EQ: ${esc(p.name)}</b>
+      ${mine ? `<label><input type="checkbox" id="eqOn" ${p.enabled ? "checked" : ""}> on</label><button id="eqDel">Delete</button>`
+             : `<span class="hs">${p.preset ? "preset" : "Sonar's profile"} (read-only)</span><button id="eqCopy">Copy to edit</button>`}
+      <button id="eqClose">Close</button>
+    </div>
+    <div class="bands">
+      <div>Gain<br><input type="range" min="-12" max="12" step="0.5" value="${p.gain}" data-gain ${mine ? "" : "disabled"}><br><span>${p.gain} dB</span></div>
+      ${p.eq.map((b, i) => `<div>${hz(b.frequency)}<br><input type="range" min="-12" max="12" step="0.5" value="${b.gain}" data-band="${i}" ${mine && b.enabled ? "" : "disabled"}><br><span>${b.gain} dB</span></div>`).join("")}
+    </div>
+    <div class="row extras">${extras(p, mine)}</div>`;
+  if (moved) { $("eqEditor").scrollIntoView({ block: "nearest" }); }
+  $("eqClose").onclick = closeEditor;
+  // Extras: each control sends just its own field.
+  document.querySelectorAll("#eqEditor [data-x]").forEach(el => {
+    const k = el.dataset.x, part = el.dataset.part;
+    const value = () => el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? el.value : +el.value;
+    const send = throttled(() => api("PUT", `/api/v1/profiles/${ch}/${encodeURIComponent(p.id)}`, { [k]: part ? { [part]: value() } : value() }));
+    el.oninput = el.onchange = () => { const out = el.parentElement.querySelector("output"); if (out) out.textContent = el.dataset.fmt ? el.dataset.fmt.replace("#", el.value) : el.value; send(); };
+  });
+  const path = `/api/v1/profiles/${ch}/${encodeURIComponent(p.id)}`;
+  if (!mine) {
+    $("eqCopy").onclick = async () => {
+      const name = await ask("Name for your copy", { value: p.name + " (mine)", ok: "Copy" }); if (!name) return;
+      const copy = await api("POST", `/api/v1/profiles/${ch}`, { from: p.id, name });
+      if (!copy) return;
+      await act("PUT", `/api/v1/profiles/${ch}/selected`, { id: copy.id });
+      P[ch] = null; await poll(); openEditor(ch);
+    };
+    return;
+  }
+  $("eqOn").onchange = () => api("PUT", path, { enabled: $("eqOn").checked });
+  $("eqDel").onclick = async () => {
+    if (!await ask(`Delete "${p.name}"?`, { ok: "Delete" })) return;
+    await api("DELETE", path);
+    P[ch] = null; closeEditor(); poll();
+  };
+  document.querySelectorAll("#eqEditor .bands input[type=range]").forEach(r => {
+    const body = () => r.dataset.gain !== undefined ? { gain: +r.value } : { eq: p.eq.map((b, i) => i === +r.dataset.band ? { gain: +r.value } : {}) };
+    const send = throttled(() => api("PUT", path, body()));
+    r.oninput = () => { r.parentElement.querySelector("span").textContent = r.value + " dB"; send(); };
+  });
+}
+
+// Sonar's extra profile settings, where the profile has them.
+function extras(p, mine) {
+  const dis = mine ? "" : "disabled";
+  const slider = (k, label, min, max, step, val, part, fmt) =>
+    `<label>${label} <input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-x="${k}" ${part ? `data-part="${part}"` : ""} data-fmt="${fmt}" ${dis} style="width:90px;vertical-align:middle"> <output>${fmt.replace("#", val)}</output></label>`;
+  const toggle = (k, label, on) => `<label><input type="checkbox" data-x="${k}" data-part="enabled" ${on ? "checked" : ""} ${dis}> ${label}</label>`;
+  let h = "";
+  if ("bass" in p) h += slider("bass", "Bass", -6, 12, 0.5, p.bass, "", "# dB");
+  if ("treble" in p) h += slider("treble", "Treble", -6, 12, 0.5, p.treble, "", "# dB");
+  if ("voiceClarity" in p) h += slider("voiceClarity", "Voice clarity", 0, 12, 0.5, p.voiceClarity, "", "# dB");
+  if (p.smartVolume) h += toggle("smartVolume", "Smart volume", p.smartVolume.enabled) +
+    `<select data-x="smartVolume" data-part="loudness" ${dis}>${["quiet", "balanced", "loud"].map(l => `<option ${l === p.smartVolume.loudness ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+  if (p.noiseCancelling) h += toggle("noiseCancelling", "Noise cancelling", p.noiseCancelling.enabled) + slider("noiseCancelling", "", 0, 1, 0.05, p.noiseCancelling.value, "value", "#");
+  if (p.noiseReduction) h += toggle("noiseReduction", "Noise reduction", p.noiseReduction.enabled);
+  if (p.impactNoiseReduction) h += toggle("impactNoiseReduction", "Click / bump reduction", p.impactNoiseReduction.enabled);
+  if (p.noiseGate) h += toggle("noiseGate", "Noise gate", p.noiseGate.enabled) + slider("noiseGate", "", -80, -20, 1, p.noiseGate.value, "value", "# dB");
+  if (p.volumeStabilizer) h += toggle("volumeStabilizer", "Volume stabilizer", p.volumeStabilizer.enabled);
+  return h;
+}
+
+// ---- desk / TV setups: one click sets every channel's device ----
+async function loadSetups() {
+  const r = await api("GET", "/api/v1/setups");
+  if (!r) return;
+  const html = `<span class="label">Setups</span>` + r.setups.map(s =>
+    `<button class="${s.name === r.active ? "on" : ""}" data-apply="${esc(s.name)}">${esc(s.name)}</button><button data-del="${esc(s.name)}" title="Delete ${esc(s.name)}" aria-label="Delete ${esc(s.name)}">×</button>`).join("") +
+    `<button id="saveSetup" title="Save the current channel devices under a name">Save current…</button>`;
+  if (!setHTML($("setups"), html)) return;
+  document.querySelectorAll("[data-apply]").forEach(b => b.onclick = async () => {
+    await act("POST", `/api/v1/setups/${encodeURIComponent(b.dataset.apply)}/apply`); loadSetups(); });
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (await ask(`Delete setup "${b.dataset.del}"?`, { ok: "Delete" })) { await api("DELETE", `/api/v1/setups/${encodeURIComponent(b.dataset.del)}`); loadSetups(); } });
+  $("saveSetup").onclick = async () => {
+    const name = await ask("Save these devices as a setup", { text: "One click brings them back. For example: Desk, TV.", value: "", ok: "Save" });
+    if (name) { await api("PUT", `/api/v1/setups/${encodeURIComponent(name)}`); loadSetups(); } };
+}
+
+// ---- level meters: only while the page is visible; never more than one request at a time ----
+// sqrt scale (as before); channels keep a peak-hold line that falls back slowly.
+let metering = false, micTest = false;
+const peaks = {};
+async function meters() {
+  if (document.hidden || !S || metering) return;
+  metering = true;
+  const r = await fetch("/api/v1/levels" + (micTest ? "?micTest=1" : "")).then(x => x.json()).catch(() => null);
+  metering = false;
+  if (!r) return;
+  const pct = v => Math.min(100, Math.sqrt(v || 0) * 100);
+  const level = (i, v) => { i.style.clipPath = `inset(0 ${100 - v}% 0 0)`; };
+  document.querySelectorAll("[data-ch]").forEach(i => {
+    const ch = i.dataset.ch, v = pct(ch === "master" ? r.master : r.channels[ch]);
+    level(i, v);
+    peaks[ch] = Math.max(v, (peaks[ch] || 0) - 2);
+    i.nextElementSibling.style.left = `calc(${peaks[ch]}% - 2px)`;
+    i.nextElementSibling.style.opacity = peaks[ch] > 1 ? .7 : 0;
+  });
+  document.querySelectorAll("[data-app]").forEach(i => level(i, pct(r.apps[i.dataset.app])));
+  if (micTest) { $("mtRaw").style.width = pct(r.channels.mic) + "%"; $("mtOut").style.width = pct(r.micProcessed) + "%"; }
+}
+
+poll();
+loadSetups();
+// Live updates from the event stream; polling only while it is not connected.
+let live = false;
+let stream = null;
+// Only while the page is visible: a browser allows six connections, so six open tabs would block them all.
+function listen() {
+  if (document.hidden || !window.EventSource) { if (stream) stream.close(); stream = null; live = false; return; }
+  if (stream) return;
+  stream = new EventSource("/api/v1/events");
+  stream.onopen = () => { live = true; };
+  stream.onerror = () => { live = false; if (stream && stream.readyState === 2) stream = null; };
+  stream.addEventListener("state", e => { ++seq; show(JSON.parse(e.data)); });
+}
+document.addEventListener("visibilitychange", listen);
+listen();
+setInterval(() => { if (!document.hidden && !live) { listen(); poll(); } }, 1500);
+setInterval(() => { if (!document.hidden) loadSetups(); }, 5000);
+setInterval(meters, 150);
+</script>
+</body>
+</html>

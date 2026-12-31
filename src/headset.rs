@@ -1,0 +1,329 @@
+//! SteelSeries Arctis Nova 7 over HID: battery, connection, the ChatMix dial and settings.
+//! Asks for the status (0xB0) and settings (0x20, 0xA0) as GG also does. Settings the headset does
+//! not report are read from GG's database. Settings are written only while GG is not running.
+//! Protocol facts from HeadsetControl's notes (vendor page 0xFFC0, USB interface 3).
+
+use crate::engine::{Cmd, State};
+use crate::hid::{self, Hid};
+use serde::Serialize;
+use std::sync::mpsc::Sender;
+use std::time::Duration;
+/// Nova 7 family product ids. `true` = battery reported as 0-100, `false` = 0-4 steps.
+pub const PRODUCTS: [(u16, bool); 12] = [
+    (0x2202, false),
+    (0x22a1, true),
+    (0x227e, true),
+    (0x2206, false),
+    (0x2258, true),
+    (0x229e, true),
+    (0x22ad, true),
+    (0x223a, false),
+    (0x22a9, true),
+    (0x227a, false),
+    (0x22a4, false),
+    (0x22a5, true),
+];
+
+/// Saves the headset's current settings in its flash memory.
+pub const SAVE: u8 = 0x09;
+
+/// Has the Bluetooth settings (0xB2, 0xB3). All but 0x22A4, which GG lists as the headset's own USB
+/// side: that takes no settings.
+fn has_bluetooth(pid: u16) -> bool {
+    pid != 0x22a4
+}
+
+/// Keep `state.headset` current; wake the engine when the ChatMix dial moves.
+/// Reopens the dongle after it is unplugged, and starts over after a panic (logged by the hook).
+pub fn run(state: State, tx: Sender<Cmd>) {
+    loop {
+        let (st, tx) = (state.clone(), tx.clone());
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| watch(st, tx))).is_err() {
+            log!("headset: panicked, starting over");
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    }
+}
+
+/// Settings writes waiting for the HID thread (the one owner of the handle): payloads after the
+/// report id, command byte first.
+static WRITES: std::sync::Mutex<Vec<Vec<u8>>> = std::sync::Mutex::new(Vec::new());
+
+/// Queue headset writes; the HID thread sends them on its next poll (within 0.4 s).
+pub fn queue_writes(payloads: Vec<Vec<u8>>) {
+    crate::lock(&WRITES).extend(payloads);
+}
+
+/// GG (or its engine) is running: it owns the headset settings, so open-sonar only reads them.
+pub fn gg_running() -> bool {
+    ["SteelSeriesGG.exe", "SteelSeriesEngine.exe", "SteelSeriesGGClient.exe", "SteelSeriesSonar.exe"]
+        .iter()
+        .any(|exe| !crate::audio::process_pids(exe).is_empty())
+}
+
+fn watch(state: State, tx: Sender<Cmd>) {
+    loop {
+        if let Some(h) = Headset::open() {
+            let mut settings = Settings::default();
+            let mut writable = false;
+            let mut polls = 0u32;
+            let mut was_on = false;
+            let mut battery_warned = false;
+            let mut unread = false; // something was set and not read back yet
+            while let Ok(mut s) = h.status() {
+                // Writes from the API, plus the stored settings again whenever the headset comes on
+                // (it may have lost them, or GG may have set others).
+                let mut writes = std::mem::take(&mut *crate::lock(&WRITES));
+                if s.connected && !was_on {
+                    if gg_running() {
+                        writes.clear();
+                    } else {
+                        let stored = crate::lock(&state).config.headset.payloads();
+                        writes.splice(0..0, stored);
+                    }
+                }
+                was_on = s.connected;
+                unread |= !writes.is_empty();
+                writes.retain(|w| has_bluetooth(h.pid) || !matches!(w[0], 0xb2 | 0xb3));
+                // Changed while the headset is off: save once it is on and has the stored settings.
+                if !s.connected && writes.iter().any(|w| w[0] == SAVE) {
+                    queue_writes(vec![vec![SAVE]]);
+                }
+                if s.connected && !writes.is_empty() {
+                    let failed = writes.iter().filter(|w| h.write(w).is_err()).count();
+                    log!("headset: wrote {writes:02x?}{}", if failed > 0 { format!(", {failed} failed") } else { String::new() });
+                    polls = 147; // read them back in about 1 s (the headset applies them with a short delay)
+                }
+                // Settings change rarely: read them on connect and about once a minute.
+                if polls % 150 == 0 || (s.connected && settings.mic_volume.is_none()) {
+                    settings = h.settings();
+                    unread &= !s.connected;
+                }
+                if polls % 8 == 0 {
+                    writable = !gg_running(); // every 3 s: the page follows GG coming and going
+                }
+                settings.writable = writable;
+                polls += 1;
+                s.settings = settings.clone();
+                let mut st = crate::lock(&state);
+                // What the headset does not report comes from what open-sonar set, else GG's database.
+                let stored = &st.config.headset;
+                if unread || !crate::lock(&WRITES).is_empty() {
+                    s.settings.overlay(stored);
+                }
+                s.settings.auto_off_minutes = stored.auto_off_minutes.or(s.settings.auto_off_minutes);
+                s.settings.mic_led_brightness = stored.mic_led_brightness.or(s.settings.mic_led_brightness);
+                s.settings.bluetooth_on_start = stored.bluetooth_on_start.or(s.settings.bluetooth_on_start);
+                s.settings.bluetooth_call_sound = stored.bluetooth_call_sound.or(s.settings.bluetooth_call_sound);
+                if stored.eq_name.is_some() {
+                    s.settings.eq_preset = stored.eq_name.clone();
+                }
+                let moved = st.headset.as_ref().is_none_or(|o| (o.connected, o.game, o.chat, o.mic_muted) != (s.connected, s.game, s.chat, s.mic_muted));
+                let news = news(st.headset.as_ref(), &s, &mut battery_warned);
+                st.headset = Some(s);
+                drop(st);
+                for (key, text) in news {
+                    crate::tray::notify_limited(key, 30, "Arctis Nova 7", &text);
+                }
+                if moved {
+                    let _ = tx.send(Cmd::Wake);
+                }
+                std::thread::sleep(Duration::from_millis(400));
+            }
+        }
+        if crate::lock(&state).headset.take().is_some() {
+            let _ = tx.send(Cmd::Wake);
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    }
+}
+
+/// Notifications for a status change: turned off / on, battery at 15% or lower (once, again only
+/// after it charged above 20%). Nothing on the first reading.
+fn news(old: Option<&Status>, new: &Status, warned: &mut bool) -> Vec<(&'static str, String)> {
+    let mut v = Vec::new();
+    if let Some(o) = old {
+        if o.connected && !new.connected {
+            v.push(("headset off", "Turned off".to_string()));
+        } else if !o.connected && new.connected {
+            v.push(("headset on", format!("Turned on ({}% battery)", new.battery)));
+        }
+    }
+    if new.charging || new.battery > 20 {
+        *warned = false;
+    } else if new.connected && new.battery <= 15 && !*warned {
+        *warned = true;
+        v.push(("battery", format!("Battery low: {}%", new.battery)));
+    }
+    v
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Status {
+    /// Headset switched on and linked to the dongle. When off, the other fields are the last known values.
+    pub connected: bool,
+    pub battery: u8,
+    pub charging: bool,
+    /// ChatMix dial: game and chat level, 0-100 each (both 100 = dial centred).
+    pub game: u8,
+    pub chat: u8,
+    /// Mic muted with the headset's own button.
+    #[serde(rename = "micMuted")]
+    pub mic_muted: bool,
+    pub settings: Settings,
+}
+
+/// Headset settings GG manages. None = not known (headset off, or GG has no record).
+#[derive(Serialize, Clone, Debug, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    /// 0-7, from the headset.
+    pub mic_volume: Option<u8>,
+    /// 0 off, 1 low, 2 medium, 3 high, from the headset.
+    pub sidetone: Option<u8>,
+    /// From the headset.
+    pub volume_limiter: Option<bool>,
+    /// 0 = never. From GG's database.
+    pub auto_off_minutes: Option<u32>,
+    /// 0 off - 3 max. From GG's database.
+    pub mic_led_brightness: Option<u8>,
+    /// This model has the two Bluetooth settings below.
+    pub has_bluetooth: bool,
+    /// Bluetooth turns on with the headset. As set here, else from GG's database.
+    pub bluetooth_on_start: Option<bool>,
+    /// Game sound during a Bluetooth call: 0 unchanged, 1 lowered by 12 dB, 2 muted. As above.
+    pub bluetooth_call_sound: Option<u8>,
+    /// Onboard EQ preset name. From GG's database.
+    pub eq_preset: Option<String>,
+    /// false while GG is running: open-sonar only reads these.
+    pub writable: bool,
+}
+
+impl Settings {
+    /// Show what was just set, until it is read back from the headset.
+    pub fn overlay(&mut self, set: &crate::config::HeadsetConfig) {
+        self.mic_volume = set.mic_volume.or(self.mic_volume);
+        self.sidetone = set.sidetone.or(self.sidetone);
+        self.volume_limiter = set.volume_limiter.or(self.volume_limiter);
+        self.auto_off_minutes = set.auto_off_minutes.or(self.auto_off_minutes);
+        self.mic_led_brightness = set.mic_led_brightness.or(self.mic_led_brightness);
+        self.bluetooth_on_start = set.bluetooth_on_start.or(self.bluetooth_on_start);
+        self.bluetooth_call_sound = set.bluetooth_call_sound.or(self.bluetooth_call_sound);
+    }
+}
+
+pub struct Headset {
+    hid: Hid,
+    percent: bool,
+    pid: u16,
+}
+
+impl std::ops::Deref for Headset {
+    type Target = Hid;
+    fn deref(&self) -> &Hid {
+        &self.hid
+    }
+}
+
+impl Headset {
+    /// Find the dongle's control interface. None when no Nova 7 dongle is plugged in.
+    pub fn open() -> Option<Headset> {
+        hid::interfaces().into_iter().filter(|i| i.path.to_lowercase().contains("&mi_03")).find_map(|i| {
+            let &(pid, percent) = PRODUCTS.iter().find(|(pid, _)| *pid == i.pid)?;
+            Some(Headset { hid: Hid::open(&i.path)?, percent, pid })
+        })
+    }
+
+    /// Ask for the status report. Err = the dongle went away (reopen later).
+    pub fn status(&self) -> Result<Status, ()> {
+        let r = self.request(0xb0)?;
+        // r[0] = 0xB0, r[2] battery, r[3] state (0 off, 1/2 charging, 3 on), r[4] game, r[5] chat.
+        // Checked on a 0x22A1 dongle: off = state 0, on = state 3.
+        let battery = if self.percent { r[2].min(100) } else { (r[2].min(4) as u16 * 25) as u8 };
+        let state = r[3];
+        Ok(Status {
+            connected: state != 0,
+            battery,
+            charging: state == 1 || state == 2,
+            game: r[4].min(100),
+            chat: r[5].min(100),
+            // r[9] = 1 while the headset's mic-mute button has the mic muted (found by watching).
+            mic_muted: r.get(9) == Some(&1),
+            settings: Settings::default(),
+        })
+    }
+
+    /// Settings: mic volume, sidetone and limiter from the headset (reply to 0x20:
+    /// r[1] mic volume, r[2] sidetone, r[3] limiter; checked against GG's stored values on a
+    /// 0x22A1 dongle), the rest from GG's database.
+    pub fn settings(&self) -> Settings {
+        let mut s = Settings { has_bluetooth: has_bluetooth(self.pid), ..Default::default() };
+        if let Ok(r) = self.request(0x20) {
+            s.mic_volume = Some(r[1].min(7));
+            s.sidetone = Some(r[2].min(3));
+            s.volume_limiter = Some(r[3] != 0);
+        }
+        // The reply to 0xA0 is said to hold the two Bluetooth settings. On a 0x22A1 it kept saying
+        // on and 0 while other values were set and heard to work, so it is not used.
+        if let Some(gg) = crate::sonar_db::gg_device_settings(self.pid) {
+            s.auto_off_minutes = gg["inactivity_timer"]["minutes"].as_u64().map(|m| m as u32);
+            s.mic_led_brightness = gg["muted_mic_brightness"]["level"].as_u64().map(|l| l as u8);
+            s.bluetooth_on_start = gg["bluetooth_startup"]["enabled"].as_u64().map(|v| v != 0);
+            s.bluetooth_call_sound = gg["bt_call_default"]["mode"].as_u64().map(|v| v as u8);
+            s.eq_preset = gg["parametric_eq"]["name"].as_str().map(str::to_string);
+        }
+        s
+    }
+
+    /// Debug: for `secs` seconds, print every report the headset sends that differs from the last
+    /// one of its kind (asks for 0xB0, 0x20 and on Gen 2 0xA0 twice a second). Used to find the mic-mute button.
+    pub fn watch(&self, secs: u64) {
+        let mut last: std::collections::HashMap<u8, Vec<u8>> = Default::default();
+        let start = std::time::Instant::now();
+        let mut asked = std::time::Instant::now() - Duration::from_secs(1);
+        while start.elapsed().as_secs() < secs {
+            if asked.elapsed().as_millis() >= 500 {
+                for cmd in [0xb0, 0x20] {
+                    let mut out = vec![0u8; self.out_len];
+                    out[1] = cmd;
+                    let _ = self.io(true, &mut out);
+                }
+                asked = std::time::Instant::now();
+            }
+            let mut buf = vec![0u8; self.in_len];
+            let Ok(n) = self.io(false, &mut buf) else { continue };
+            let r = buf[1..n].iter().rposition(|&b| b != 0).map_or(&buf[1..2], |end| &buf[1..=end + 1]).to_vec();
+            if last.get(&r[0]) != Some(&r) {
+                println!("{:6.1}s {:02x?}", start.elapsed().as_secs_f32(), r);
+                last.insert(r[0], r);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn st(connected: bool, battery: u8, charging: bool) -> Status {
+        Status { connected, battery, charging, game: 100, chat: 100, mic_muted: false, settings: Settings::default() }
+    }
+
+    #[test]
+    fn bluetooth_settings_per_model() {
+        assert!(has_bluetooth(0x22a1) && has_bluetooth(0x2202));
+        assert!(!has_bluetooth(0x22a4));
+    }
+
+    #[test]
+    fn notifications_on_changes_only() {
+        let mut warned = false;
+        assert!(news(None, &st(true, 80, false), &mut warned).is_empty(), "first reading");
+        assert_eq!(news(Some(&st(true, 80, false)), &st(false, 80, false), &mut warned)[0].0, "headset off");
+        assert_eq!(news(Some(&st(false, 80, false)), &st(true, 80, false), &mut warned)[0].0, "headset on");
+        assert_eq!(news(Some(&st(true, 16, false)), &st(true, 15, false), &mut warned)[0].1, "Battery low: 15%");
+        assert!(news(Some(&st(true, 15, false)), &st(true, 14, false), &mut warned).is_empty(), "only once");
+        assert!(news(Some(&st(true, 14, false)), &st(true, 14, true), &mut warned).is_empty(), "charging re-arms");
+        assert_eq!(news(Some(&st(true, 14, true)), &st(true, 13, false), &mut warned).len(), 1);
+    }
+}
