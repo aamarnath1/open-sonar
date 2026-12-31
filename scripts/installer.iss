@@ -33,7 +33,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 Compression=lzma2/max
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dark
+WizardImageFile=assets\installer\side.bmp,assets\installer\side-2x.bmp
+WizardSmallImageFile=assets\installer\small.bmp,assets\installer\small-2x.bmp
 ; open-sonar is stopped below, in its own way: apps have to leave the silent EQ device first.
 CloseApplications=no
 
@@ -51,6 +53,8 @@ Name: autostart; Description: "Start with Windows"
 Source: "{#Bin}\open-sonar.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Bin}\open-sonar-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\open-sonar.ico"; DestDir: "{app}"; Flags: ignoreversion
+Source: "assets\installer\welcome*.bmp"; Flags: dontcopy
+Source: "assets\installer\scroller*.bmp"; Flags: dontcopy
 Source: "scripts\report.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -68,8 +72,92 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\open-sonar.exe"; Parameters: "quit reset"; Flags: waituntilterminated; RunOnceId: "quit"
 
 [Code]
+{ The welcome picture, and the text that runs along its bottom like in the installers of the 2000s. }
+function GetDC(Wnd: HWND): Longword; external 'GetDC@user32.dll stdcall';
+function ReleaseDC(Wnd: HWND; DC: Longword): Integer; external 'ReleaseDC@user32.dll stdcall';
+function LoadImage(Inst: Longword; Name: String; Kind: Longword; X, Y: Integer; Load: Longword): Longword; external 'LoadImageW@user32.dll stdcall';
+function SetTimer(Wnd, Id, Elapse, Func: Longword): Longword; external 'SetTimer@user32.dll stdcall';
+function KillTimer(Wnd, Id: Longword): Boolean; external 'KillTimer@user32.dll stdcall';
+function MotionWanted(Action, Param: Longword; var Value: Longword; Flags: Longword): Boolean; external 'SystemParametersInfoW@user32.dll stdcall';
+function CreateCompatibleDC(DC: Longword): Longword; external 'CreateCompatibleDC@gdi32.dll stdcall';
+function SelectObject(DC, Obj: Longword): Longword; external 'SelectObject@gdi32.dll stdcall';
+function BitBlt(DC: Longword; X, Y, W, H: Integer; From: Longword; FromX, FromY: Integer; Rop: Longword): Boolean; external 'BitBlt@gdi32.dll stdcall';
+
+const
+  Letters = 172;  { in scroller.bmp, 9 x 42 each }
+
+var
+  Strip: TPanel;
+  StripDC, Timer: Longword;
+  Big, Steps: Integer;
+  Moves: Boolean;
+
+procedure DrawStrip(Wnd, Msg, Id, Time: Longword);
+var
+  DC: Longword;
+  I, X, Offset, W: Integer;
+begin
+  if WizardForm.CurPageID <> wpWelcome then
+    exit;
+  if Moves then
+    Steps := Steps + 1;
+  W := 9 * Big;
+  Offset := (Steps * 2 * Big) mod (Letters * W);
+  DC := GetDC(Strip.Handle);
+  { One column per letter, each a little higher or lower than the one before. }
+  for I := 0 to Strip.Width div W + 1 do begin
+    X := I * W - Offset mod W;
+    BitBlt(DC, X, 0, W, Strip.Height, StripDC, ((Offset div W + I) mod Letters) * W, Round((6 + 4 * Sin(X / (38 * Big) + Steps / 8)) * Big), $CC0020);
+  end;
+  ReleaseDC(Strip.Handle, DC);
+end;
+
+procedure ShowWelcomeArt;
+var
+  Art: TBitmapImage;
+  Size: String;
+  Wanted: Longword;
+begin
+  Big := 1;
+  Size := '';
+  if ScaleX(100) >= 150 then begin
+    Big := 2;
+    Size := '-2x';
+  end;
+  ExtractTemporaryFile('welcome' + Size + '.bmp');
+  ExtractTemporaryFile('scroller' + Size + '.bmp');
+  Art := TBitmapImage.Create(WizardForm);
+  Art.Parent := WizardForm.WelcomePage;
+  Art.Align := alClient;
+  Art.Stretch := True;
+  Art.Bitmap.LoadFromFile(ExpandConstant('{tmp}\welcome' + Size + '.bmp'));
+  Art.BringToFront;
+  Strip := TPanel.Create(WizardForm);
+  Strip.Parent := WizardForm.WelcomePage;
+  Strip.BevelOuter := bvNone;
+  Strip.ParentBackground := False;
+  Strip.Color := $240D05;
+  Strip.SetBounds(0, WizardForm.WelcomePage.Height - 30 * Big - ScaleY(12), WizardForm.WelcomePage.Width, 30 * Big);
+  Strip.Anchors := [akLeft, akRight, akBottom];
+  Log(Format('Welcome page: %d x %d', [WizardForm.WelcomePage.Width, WizardForm.WelcomePage.Height]));
+  StripDC := CreateCompatibleDC(0);
+  SelectObject(StripDC, LoadImage(0, ExpandConstant('{tmp}\scroller' + Size + '.bmp'), 0, 0, 0, $10));
+  Wanted := 1;
+  MotionWanted($1042, 0, Wanted, 0);  { Windows' "Animation effects" }
+  Moves := Wanted <> 0;
+  Timer := SetTimer(0, 0, 33, CreateCallback(@DrawStrip));
+end;
+
+procedure DeinitializeSetup;
+begin
+  if Timer <> 0 then
+    KillTimer(0, Timer);
+end;
+
 procedure InitializeWizard;
 begin
+  if not WizardSilent then
+    ShowWelcomeArt;
   CreateOutputMsgPage(wpWelcome, 'This is a beta', 'Thank you for trying it. Please read this first.',
     'So far open-sonar was tried on one PC, with an Apex Pro TKL Wireless Gen 3 and an Arctis Nova 7 Gen 2. On yours, something may not work yet.' + #13#10#13#10 +
     'We would love your help: which SteelSeries devices you have, what works, and what does not. The Start menu gets "open-sonar - report a problem". It collects your system specs, what Windows and open-sonar see of your devices, and errors. You read all of it before you send it; nothing is sent by itself.' + #13#10#13#10 +
