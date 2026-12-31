@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Media::Audio::{
     DEVICE_STATE, EDataFlow, ERole, IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, eCapture, eCommunications, eConsole,
     eMultimedia, eRender,
@@ -127,6 +127,8 @@ struct Engine {
     pipes: HashMap<u32, crate::pipe::Pipe>,
     /// The processed-mic pipe (real mic -> mic profile -> CABLE Input), while something listens.
     mic_pipe: Option<crate::pipe::Pipe>,
+    /// exe -> whether Windows' app volume reaches its sound (see `Reach`).
+    reach: HashMap<String, Reach>,
     /// pid -> parent, read again only when an app with sound is not in it yet.
     parents: HashMap<u32, u32>,
     /// exe path -> display name (read once per exe).
@@ -137,10 +139,36 @@ struct Engine {
     headset_mute: Option<bool>,
     /// Sets Windows' default devices (manage_defaults).
     defaults: Option<crate::policy::Defaults>,
+    /// An app is heard, and it is not known yet whether Windows' volume reaches it.
+    listening_closely: bool,
     /// No pass has run yet (devices already missing at start are not announced).
     first_pass: bool,
     /// Mic monitor level, shared with the running mic pipe (f32 bits).
     monitor_level: Arc<std::sync::atomic::AtomicU32>,
+}
+
+/// Does Windows' app volume do anything to an app? Games that use spatial audio (ISpatialAudioClient) play past it:
+/// their session has a volume, but its meter stays at zero while the game can be heard. Those get their
+/// volume in our pipe instead.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Reach {
+    /// Heard this many times since then, with the meter at zero each time.
+    Unsure(u32, Instant),
+    Yes,
+    No,
+}
+
+impl Reach {
+    /// `meter`: level of the app's sessions, `heard`: of what we capture from it, at the same moment.
+    fn next(self, meter: f32, heard: f32, now: Instant) -> Reach {
+        match self {
+            _ if meter > 1e-5 => Reach::Yes,
+            Reach::Unsure(n, since) if heard > 1e-3 => {
+                if n >= 8 && now.duration_since(since).as_millis() >= 1500 { Reach::No } else { Reach::Unsure(n + 1, if n == 0 { now } else { since }) }
+            }
+            other => other,
+        }
+    }
 }
 
 /// Windows tells us when audio devices come, go or change: re-apply right away.
@@ -197,7 +225,7 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
     let events: IMMNotificationClient = DeviceEvents(tx.clone()).into();
     let _ = unsafe { e.RegisterEndpointNotificationCallback(&events) };
     let policy = Policy::new().ok();
-    let mut eng = Engine { state, master: None, audio: audio::Cache::new(e.clone(), tx.clone()), tx, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, first_pass: true, monitor_level: Default::default() };
+    let mut eng = Engine { state, master: None, audio: audio::Cache::new(e.clone(), tx.clone()), tx, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, reach: HashMap::new(), parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, listening_closely: false, first_pass: true, monitor_level: Default::default() };
     match crate::policy::Defaults::new() {
         Ok(d) => eng.defaults = Some(d),
         Err(e) => log!("engine: PolicyConfig (Windows default devices) unavailable: {e}"),
@@ -214,7 +242,7 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
         }
         // Several wake-ups at once (a slider being dragged) need one pass.
         // Windows and the headset tell when something changed; the regular pass is for what nobody tells.
-        let mut cmd = rx.recv_timeout(Duration::from_secs(5));
+        let mut cmd = rx.recv_timeout(if eng.listening_closely { Duration::from_millis(150) } else { Duration::from_secs(5) });
         while matches!(cmd, Ok(Cmd::Wake)) {
             match rx.try_recv() {
                 Ok(next) => cmd = Ok(next),
@@ -377,6 +405,8 @@ impl Engine {
             && profiles.contains_key("mic")
             && mic_dev.as_ref().and_then(|d| in_names.get(d)).is_some_and(|n| !n.starts_with("SteelSeries Sonar") && !n.starts_with(CABLE_OUT));
         let mut duck_base = BTreeMap::new();
+        // pid -> the volume an app should have: for our pipes to apply where Windows' own does nothing.
+        let mut wanted_volume: HashMap<u32, f32> = HashMap::new();
         if cfg.enabled {
             for s in &render {
                 let exe = s.exe.to_lowercase();
@@ -406,7 +436,9 @@ impl Engine {
                     duck_base.insert(s.pid, volume);
                     volume *= crate::duck::gain();
                 }
-                set_session(s, volume, c.muted || cfg.master.muted);
+                let muted = c.muted || cfg.master.muted;
+                set_session(s, volume, muted);
+                wanted_volume.insert(s.pid, if muted { 0.0 } else { volume });
                 if !cfg.volume_set.contains(&exe) {
                     volume_set.insert(exe);
                 }
@@ -503,6 +535,21 @@ impl Engine {
         }
         eq_apps.sort();
         eq_apps.dedup();
+        self.listening_closely = false;
+        for (pid, pipe) in &self.pipes {
+            let Some(exe) = render.iter().find(|s| s.pid == *pid).map(|s| s.exe.to_lowercase()) else { continue };
+            // The pipe captures the app with its children, so their meters count too.
+            let meter = render.iter().filter(|s| s.pid == *pid || ancestors(s.pid, &self.parents).any(|p| p == *pid)).fold(0f32, |m, s| m.max(s.peak));
+            let (heard, now) = (crate::pipe::heard(*pid), Instant::now());
+            let r = self.reach.entry(exe.clone()).or_insert(Reach::Unsure(0, now));
+            let next = r.next(meter, heard, now);
+            if next == Reach::No && *r != Reach::No {
+                log!("{exe}: Windows' app volume does not reach its sound (spatial audio): open-sonar applies it");
+            }
+            *r = next;
+            self.listening_closely |= matches!(next, Reach::Unsure(..)) && heard > 1e-3;
+            pipe.set_volume(if next == Reach::No { wanted_volume.get(pid).copied().unwrap_or(1.0) } else { 1.0 });
+        }
 
         // The mic pipe runs while one of our apps records from CABLE Output (with the mic profile
         // when mic processing is on, flat otherwise, so an app left there still hears the mic).
@@ -1053,6 +1100,23 @@ pub mod tests {
 
     fn on(device: &str) -> Channel {
         Channel { device: Some(device.into()), ..Channel::default() }
+    }
+
+    #[test]
+    fn apps_that_play_past_windows_volume_are_found() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        // Heard all the time, the meter at zero: after a while it is sure.
+        let mut r = Reach::Unsure(0, start);
+        for i in 0..=12 {
+            r = r.next(0.0, 0.2, at(i * 150));
+            assert_eq!(r == Reach::No, i >= 10, "{i}");
+        }
+        assert_eq!(r.next(0.3, 0.2, at(3000)), Reach::Yes, "the meter moved after all");
+        // An ordinary app: one look at a moving meter is enough, and pauses change nothing.
+        let r = Reach::Unsure(3, start).next(0.1, 0.1, at(400));
+        assert_eq!((r, r.next(0.0, 0.2, at(9000))), (Reach::Yes, Reach::Yes));
+        assert_eq!(Reach::Unsure(5, start).next(0.0, 0.0, at(5000)), Reach::Unsure(5, start), "silence says nothing");
     }
 
     #[test]

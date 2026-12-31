@@ -6,8 +6,8 @@
 
 use crate::dsp::{Drift, Eq, Limiter};
 use crate::loopback::{self, RATE};
-use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -61,8 +61,31 @@ pub struct Options {
     pub surround: bool,
 }
 
+/// Level of what each captured app plays right now (f32 bits), by pid: before EQ and volume.
+static HEARD: Mutex<BTreeMap<u32, Arc<AtomicU32>>> = Mutex::new(BTreeMap::new());
+
+pub fn heard(pid: u32) -> f32 {
+    crate::lock(&HEARD).get(&pid).map_or(0.0, |h| f32::from_bits(h.load(Ordering::Relaxed)))
+}
+
+/// From one volume to another within a piece of stereo sound, so that it does not click.
+fn fade(buf: &mut [f32], from: f32, to: f32) {
+    if (from, to) == (1.0, 1.0) {
+        return;
+    }
+    let frames = (buf.len() / 2) as f32;
+    for (i, f) in buf.chunks_exact_mut(2).enumerate() {
+        let g = from + (to - from) * (i + 1) as f32 / frames;
+        f.iter_mut().for_each(|x| *x *= g);
+    }
+}
+
 pub struct Pipe {
     stop: Arc<AtomicBool>,
+    /// The process it captures, if any.
+    pid: Option<u32>,
+    /// Volume applied here (f32 bits): 1, except for apps that Windows' volume does not reach.
+    volume: Arc<AtomicU32>,
     eq: Arc<Mutex<Option<Eq>>>,
     thread: Option<JoinHandle<()>>,
     /// Output device id (None = Windows default) and EQ identity, to spot changes.
@@ -79,15 +102,26 @@ impl Pipe {
         let stop = Arc::new(AtomicBool::new(false));
         let slot = Arc::new(Mutex::new(Some(eq)));
         let (s, e, d) = (stop.clone(), slot.clone(), device.clone());
+        let volume = Arc::new(AtomicU32::new(1f32.to_bits()));
+        let pid = if let Source::Process(pid) = source { Some(pid) } else { None };
+        let heard = Arc::new(AtomicU32::new(0));
+        if let Some(pid) = pid {
+            crate::lock(&HEARD).insert(pid, heard.clone());
+        }
+        let v = volume.clone();
         let (monitor, surround) = (opts.monitor.as_ref().map(|(dev, _)| dev.clone()), opts.surround);
         let thread = std::thread::Builder::new().name("eq sound".into()).spawn(move || {
-            if let Err(err) = run(&source, d.as_deref(), &s, &e, &opts) {
+            if let Err(err) = run(&source, d.as_deref(), &s, &e, &opts, &v, &heard) {
                 if opts.surround || opts.monitor.is_some() {
                     log!("pipe ended: {err}");
                 }
             }
         });
-        Pipe { stop, eq: slot, thread: thread.ok(), device, key, monitor, surround }
+        Pipe { stop, pid, volume, eq: slot, thread: thread.ok(), device, key, monitor, surround }
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        self.volume.store(volume.to_bits(), Ordering::Relaxed);
     }
 
     pub fn set_eq(&mut self, eq: Eq, key: String) {
@@ -106,6 +140,9 @@ impl Drop for Pipe {
         self.stop.store(true, Ordering::Relaxed);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
+        }
+        if let Some(pid) = self.pid {
+            crate::lock(&HEARD).remove(&pid);
         }
     }
 }
@@ -218,7 +255,7 @@ pub fn keep_mic_metered(id: Option<String>) {
     });
 }
 
-fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Option<Eq>>, opts: &Options) -> windows_core::Result<()> {
+fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Option<Eq>>, opts: &Options, volume: &AtomicU32, heard: &AtomicU32) -> windows_core::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         // Audio thread priority: on a busy PC a normal thread wakes up too late and the sound breaks.
@@ -256,6 +293,7 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
         let mut report = std::time::Instant::now();
         // Whether the last piece ended in sound: a gap in silence is none.
         let mut loud = false;
+        let (mut gain, mut arrived) = (f32::from_bits(volume.load(Ordering::Relaxed)), std::time::Instant::now());
         let (mut dry, mut starting): (Option<std::time::Instant>, Option<std::time::Instant>) = (None, None);
         let mut pending: VecDeque<f32> = VecDeque::new();
         let mut buf: Vec<f32> = Vec::new();
@@ -287,10 +325,16 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
                 capture.ReleaseBuffer(frames)?;
                 // Silence stays silence: skip the EQ / noise suppression / limiter work for it
                 // (an idle app in a pipe costs almost nothing).
-                if !silent && buf.iter().any(|x| *x != 0.0) {
+                let level = if silent { 0.0 } else { buf.iter().fold(0f32, |p, x| p.max(x.abs())) };
+                heard.store(level.to_bits(), Ordering::Relaxed);
+                arrived = std::time::Instant::now();
+                let now = f32::from_bits(volume.load(Ordering::Relaxed));
+                if level > 0.0 {
+                    fade(&mut buf, gain, now);
                     eq.process(&mut buf);
                     limiter.process(&mut buf);
                 }
+                gain = now;
                 if is_mic {
                     let peak = buf.iter().fold(0f32, |p, x| p.max(x.abs()));
                     // Non-negative floats order like their bit patterns.
@@ -302,6 +346,9 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
                 }
                 let queued = pending.len() / 2 + out_client.GetCurrentPadding()? as usize;
                 drift.process(&buf, queued, &mut pending);
+            }
+            if arrived.elapsed().as_millis() > 100 {
+                heard.store(0, Ordering::Relaxed); // nothing comes any more
             }
             let excess = pending.len().saturating_sub(MAX_PENDING_FRAMES * 2);
             if excess > 0 {
@@ -362,5 +409,18 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
         let _ = cap_client.Stop();
         let _ = out_client.Stop();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn volume_changes_without_a_jump() {
+        let mut b = vec![1.0; 960];
+        super::fade(&mut b, 1.0, 0.0);
+        assert!(b[0] > 0.99 && b[959] == 0.0 && b.windows(3).all(|w| w[0] - w[2] < 0.003));
+        let mut b = vec![0.5; 960];
+        super::fade(&mut b, 0.2, 0.2);
+        assert!(b.iter().all(|x| (x - 0.1).abs() < 1e-6));
     }
 }

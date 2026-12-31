@@ -34,6 +34,8 @@ pub struct Session {
     pub muted: bool,
     /// A stream is running right now (Windows keeps listing sessions whose sound has stopped).
     pub active: bool,
+    /// Its level now, before its volume.
+    pub peak: f32,
     pub control: ISimpleAudioVolume,
 }
 
@@ -100,6 +102,7 @@ pub fn sessions(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Vec<Session>
                 volume: unsafe { vol.GetMasterVolume()? },
                 muted: unsafe { vol.GetMute()?.as_bool() },
                 active: unsafe { ctl.GetState() }.is_ok_and(|s| s == AudioSessionStateActive),
+                peak: ctl.cast::<IAudioMeterInformation>().and_then(|m| unsafe { m.GetPeakValue() }).unwrap_or(0.0),
                 control: vol,
             });
         }
@@ -186,6 +189,7 @@ struct Kept {
     device_id: String,
     control: IAudioSessionControl2,
     volume: ISimpleAudioVolume,
+    meter: IAudioMeterInformation,
     events: IAudioSessionEvents,
 }
 
@@ -268,6 +272,7 @@ impl Cache {
                             path,
                             device_id: ep.device.id.clone(),
                             volume: control.cast()?,
+                            meter: control.cast()?,
                             control,
                             events,
                         });
@@ -297,6 +302,7 @@ impl Cache {
                     volume: k.volume.GetMasterVolume().ok()?,
                     muted: k.volume.GetMute().ok()?.as_bool(),
                     active: k.control.GetState().is_ok_and(|s| s == AudioSessionStateActive),
+                    peak: k.meter.GetPeakValue().unwrap_or(0.0),
                     control: k.volume.clone(),
                 })
             })
@@ -328,7 +334,7 @@ pub fn session_peaks(e: &IMMDeviceEnumerator) -> Result<Vec<(u32, String, f32)>>
     if m.as_ref().is_none_or(|m| m.1 != changed || m.0.elapsed().as_secs() >= 15) {
         *m = Some(Meters(Instant::now(), changed, find_meters(e)?));
     }
-    Ok(m.iter().flat_map(|m| &m.2).map(|(pid, exe, meter)| (*pid, exe.clone(), unsafe { meter.GetPeakValue() }.unwrap_or(0.0))).collect())
+    Ok(m.iter().flat_map(|m| &m.2).map(|(pid, exe, meter)| (*pid, exe.clone(), unsafe { meter.GetPeakValue() }.unwrap_or(0.0).max(crate::pipe::heard(*pid)))).collect())
 }
 
 fn find_meters(e: &IMMDeviceEnumerator) -> Result<Vec<(u32, String, IAudioMeterInformation)>> {
