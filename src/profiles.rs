@@ -12,7 +12,7 @@ pub struct Profile {
     pub name: String,
     pub channel: String,
     pub preset: bool,
-    /// "sonar" (imported) or "user".
+    /// "sonar" (imported), "built-in" or "user".
     pub source: String,
     /// Settings in Sonar's own JSON shape (parametricEQ.filter1..10, generalGain, ...).
     /// Kept as text and parsed when needed: hundreds of profiles as parsed JSON cost ~10 MB.
@@ -39,6 +39,41 @@ pub fn save(list: &[Profile]) {
 /// No EQ at all (straight pass-through).
 pub fn flat() -> crate::dsp::Eq {
     crate::dsp::Eq::new(&[], 0.0, crate::loopback::RATE as f32, 2)
+}
+
+/// Every channel without any profile gets a few to start with (a PC that never had SteelSeries GG).
+pub fn add_built_in(list: &mut Vec<Profile>) {
+    const OUT: [(&str, f32, f32, f32); 5] = [("Flat", 0.0, 0.0, 0.0), ("More bass", 5.0, 0.0, 0.0), ("Clear voices", -2.0, 1.0, 5.0), ("Bright", 0.0, 4.0, 1.0), ("Warm", 3.0, -3.0, 0.0)];
+    for ch in crate::config::ALL_CHANNELS {
+        if list.iter().any(|p| p.channel == ch) {
+            continue;
+        }
+        let mut add = |name: &str, gain: f32, [bass, treble, voice]: [f32; 3], extra: Value| {
+            let boost = |v: f32| json!({ "enabled": v != 0.0, "value": v });
+            let mut d = json!({ "globalEnableState": true, "generalGain": gain, "parametricEQ": { "enabled": true },
+                "bassBoostState": boost(bass), "trebleBoostState": boost(treble), "voiceClarityState": boost(voice) });
+            for (i, hz) in [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000].iter().enumerate() {
+                d["parametricEQ"][format!("filter{}", i + 1)] = json!({ "enabled": true, "type": "peakingEQ", "frequency": hz, "gain": 0, "qFactor": 1.0 });
+            }
+            d.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let id = format!("built-in-{ch}-{}", name.to_lowercase().replace(' ', "-"));
+            list.push(Profile { id, name: name.into(), channel: ch.into(), preset: true, source: "built-in".into(), data: RawValue::from_string(d.to_string()).unwrap() });
+        };
+        let state = |on: bool, value: f32| json!({ "enabled": on, "value": value });
+        if ch == "mic" {
+            let mic = |cancel: bool, gate: bool, level: bool| json!({ "noiseCancelingState": state(cancel, 0.8), "impactNoiseReductionState": state(false, 0.5),
+                "noiseGateState": state(gate, -50.0), "volumeStabilizerState": state(level, 0.0) });
+            add("Flat", 0.0, [0.0; 3], mic(false, false, false));
+            add("Less noise", 0.0, [0.0; 3], mic(true, false, false));
+            add("Clear voice", 0.0, [-2.0, 0.0, 3.0], mic(true, true, true));
+        } else {
+            for (name, bass, treble, voice) in OUT {
+                // The same headroom as the largest boost, so nothing gets clipped.
+                let gain = -bass.max(treble).max(voice).max(0.0);
+                add(name, gain, [bass, treble, voice], json!({ "smartVolume": { "enabled": false, "loudness": "balanced" } }));
+            }
+        }
+    }
 }
 
 impl Profile {
@@ -288,6 +323,24 @@ mod tests {
         // disabled = no effect
         let off = profile(&format!(r#"{{{FLAT_EQ},"bassBoostState":{{"enabled":false,"value":6}}}}"#));
         assert!(gain_db(&off, 40.0, 0.1, 1.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn channels_without_profiles_get_built_in_ones_that_never_get_louder() {
+        let mut list = vec![Profile { channel: "game".into(), ..profile("{}") }];
+        add_built_in(&mut list);
+        let count = |ch: &str| list.iter().filter(|p| p.channel == ch).count();
+        assert_eq!(["game", "chat", "media", "aux", "mic"].map(count), [1, 5, 5, 5, 3], "a channel that has profiles is left alone");
+        for p in list.iter().filter(|p| p.channel == "media") {
+            for hz in [40.0, 500.0, 3000.0, 14_000.0] {
+                assert!(gain_db(p, hz, 0.1, 1.0) < 0.7, "{} at {hz} Hz", p.name);
+            }
+        }
+        let flat = list.iter().find(|p| p.id == "built-in-media-flat").unwrap();
+        assert!(gain_db(flat, 1000.0, 0.1, 1.0).abs() < 0.05);
+        let n = list.len();
+        add_built_in(&mut list);
+        assert_eq!(list.len(), n, "only once");
     }
 
     #[test]

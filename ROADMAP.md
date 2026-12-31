@@ -59,6 +59,13 @@ Only two devices were tried here (Arctis Nova 7 Gen 2, Apex Pro TKL Wireless Gen
   known for its family, or a sweep to see what answers. Some commands erase or flash.
 - **Gate:** a report from a device that is not ours is enough to add its row to `BOARDS`.
 
+### Mac
+- [ ] My gear on a Mac: colors, actuation, screen, headset settings. The USB layer (`src/hid.rs`) needs a Mac
+      version, and the audio modules stay out of that build.
+- [ ] A download for it, built on GitHub.
+- [ ] Mixer: looked at after that. Windows and macOS route sound in completely different ways.
+- **Gate:** tried by hand on a real MacBook with a keyboard and a headset.
+
 ### Phase 4: bindings, shortcuts and macros
 - [ ] Bind a key or combination to: another key, media, launch an app, a Windows shortcut, a
       profile, any open-sonar action, or nothing.
