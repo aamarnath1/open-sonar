@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" width="96" alt="">
+
 # open-sonar
 
 A small Windows audio mixer. It sorts your apps into channels (Game, Chat, Media, Aux, plus Mic) and

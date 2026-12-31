@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 96 96" role="img" aria-label="open-sonar">
+  <defs>
+    <clipPath id="a"><path d="M0 0h96v38H0z"/></clipPath><clipPath id="b"><path d="M0 38h96v14H0z"/></clipPath><clipPath id="c"><path d="M0 52h96v44H0z"/></clipPath>
+    <g id="r" fill="none" stroke-width="7"><circle cx="48" cy="48" r="29"/><circle cx="48" cy="48" r="15"/></g>
+  </defs>
+  <rect width="96" height="96" rx="21" fill="#0f1115"/>
+  <g clip-path="url(#a)"><use href="#r" xlink:href="#r" stroke="#e9ecf1"/></g>
+  <g clip-path="url(#b)"><use href="#r" xlink:href="#r" stroke="#ff4d5e" x="13"/><use href="#r" xlink:href="#r" stroke="#3fc1e0" x="5"/><use href="#r" xlink:href="#r" stroke="#e9ecf1" x="9"/></g>
+  <g clip-path="url(#c)"><use href="#r" xlink:href="#r" stroke="#e9ecf1"/></g>
+  <path fill="#ff4d5e" d="M6 56h16v4H6z"/><path fill="#3fc1e0" d="M77 33h13v4H77z"/>
+</svg>
