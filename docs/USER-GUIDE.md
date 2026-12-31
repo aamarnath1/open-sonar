@@ -19,42 +19,48 @@ and process your mic.
 
 ## Mixer page
 
-- **Channels**: Game, Chat, Media and Aux are boxes, each with a volume slider, a level bar, **Mute**
-  and the device it plays on. Virtual devices (Sonar, Steam Streaming, VB-Cable) are left out.
-  - **More**: where the channel plays **if its device is missing** (e.g. the TV is off).
+Each channel is a row: volume, mute, and the icons of its apps. **Click a row** and everything else about that
+channel opens beside it.
+
+- **Plays on**: the device. Virtual devices (Sonar, Steam Streaming, VB-Cable) are left out.
+- **Sound**: how it sounds, see below.
+- **Apps**: each app's own volume and channel. You can also drag an app's icon onto another row, or onto **No
+  channel**. An icon with a colored edge is playing now. An app shows a letter until open-sonar has seen it play once.
+- **More options**: where the channel plays **if its device is missing** (e.g. the TV is off), and **Always use this
+  sound on** this device.
+- **Remembered, not open now**: apps you put in this channel yourself. They come back to it when you open them; ×
+  forgets one. Apps that only joined because of "New apps go to" are not listed once they are closed.
 - **Master** is the Windows volume of your default output. The keyboard's volume keys, Windows' own
   slider and Master all move together, and channels on other devices follow by the same amount.
   Windows remembers a volume per device, so Master can jump when the default output changes; channels
   on other devices stay as loud as they were.
-- **Apps**: every app with sound open is a square with its icon, in its channel's box. Drag it to
-  another box, or to "Not in a channel"; the dropdown in the square does the same. The slider in the
-  square is that app's own volume. A bright outline means it is playing now.
-- **Saved apps**: apps that are not running keep their channel. An app shows a letter until
-  open-sonar has seen it play once; after that it shows its icon.
 - **Setups**: save every channel's device under a name (Desk, TV) and switch them all with one
   click.
+- **On / Paused** (top right): paused, open-sonar changes nothing in Windows.
+
+Hotkeys, notifications, the channel for new apps and the checks are on the **Settings** page.
 
 ## EQ and sound profiles
 
-- **EQ on** (top bar) runs each channel's sound profile. The channel's apps play through
-  open-sonar, which adds about 40-50 ms. Apps move onto the EQ the next time they start playing.
-- Pick a profile next to **Sound** in a channel. Click **Edit EQ** to edit it. Presets and
-  Sonar's profiles are read-only: use **Copy to edit**.
-- **📌** (under **More**) remembers the current profile for the device the channel is on now. Example: Media gets a
-  "TV" profile on the TV and "Flat" on the headset, and it switches by itself.
-- **Virtual 7.1** (Options) is for Game. In Windows: Sound settings › More sound settings ›
+- Pick a **Sound** in a channel; **Adjust** opens its EQ. Presets and Sonar's profiles cannot be changed:
+  **Copy to change it** makes your own.
+- Sounds can be turned off for all channels: Settings › **Use the sounds picked in the mixer**. While they are on, the
+  apps play through open-sonar, which adds about 40-50 ms. Apps join the next time they start playing.
+- **Always use this sound on** (More options) remembers the sound for the device the channel is on now. Example:
+  Media gets a "TV" sound on the TV and "Flat" on the headset, and it switches by itself.
+- **Virtual 7.1** (Settings) is for Game. In Windows: Sound settings › More sound settings ›
   Playback › Steam Streaming Speakers › Configure › 7.1 Surround. Then tick "Virtual 7.1 for Game",
-  turn EQ on and restart the game.
+  turn the sounds on and restart the game.
 
 ## Mic
 
-- With EQ on and a mic profile chosen, your mic goes through noise cancelling, gate, EQ and level
+- With the sounds on and a voice sound chosen, your mic goes through noise cancelling, gate, EQ and level
   control. Apps hear it as **CABLE Output**, which is also the Windows default mic.
-- **Test mic** (Mic box) shows the raw mic next to what apps hear. The line under it says
+- **Test mic** (click the Mic row) shows the raw mic next to what apps hear. The line under it says
   whether processing is running, and why not if it isn't.
 - **Hear myself** plays your processed mic in the headset at the level you set.
-- **Headset mute button also mutes the Mic channel** (Options).
-- **Click / bump reduction**: turn it on in your mic profile (**Edit EQ**).
+- **Headset mute button also mutes the Mic channel** (My gear › headset).
+- **Click / bump reduction**: turn it on in your mic profile (**Adjust**).
 
 ## Handy extras
 
@@ -65,7 +71,7 @@ and process your mic.
   - Ctrl+Alt+O: move Game + Media between the headset and the TV.
   - Muting the mic and switching the output play a short sound (falling = muted, rising = unmuted,
     one note on the new device = switched).
-  - Change them in the Hotkeys panel: click a field and press the new combination. Red means another program already uses that combination.
+  - Change them under Settings: click a field and press the new combination. Red means another program already uses that combination.
 - **Notifications**: battery low, headset off/on, a device missing (and where the sound went),
   and back again.
 - **Ducking**: lowers Media (and Game if you want) while someone talks in Chat.
@@ -117,7 +123,8 @@ SteelSeries GG is running.
 
 ## Updating
 
-Get the new source (`git pull`), then in its folder:
+Download and run the newer installer from the [releases](https://github.com/aamarnath1/open-sonar/releases). If you
+build open-sonar yourself: get the new source (`git pull`), then in its folder:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install.ps1
@@ -128,10 +135,10 @@ it again (about 1 s without sound). Your settings stay.
 
 ## No sound? Something odd?
 
-1. Click **Check everything** (Options, on the page), or run
+1. Click **Check everything** (Settings, on the page), or run
    `& "$env:LOCALAPPDATA\Programs\open-sonar\open-sonar-cli.exe" doctor` in PowerShell. Every line
    says PASS, WARN or FAIL with the reason.
-2. **Reset routing** (tray, or Options on the page) puts every app back where it was and turns routing off.
+2. **Reset routing** (tray, or Settings on the page) puts every app back where it was and turns routing off.
 3. If open-sonar is not running and an app is silent, run
    `%LOCALAPPDATA%\Programs\open-sonar\open-sonar-cli.exe restore-pins`. It moves apps off the silent
    EQ device. Then start open-sonar again.
@@ -139,6 +146,6 @@ it again (about 1 s without sound). Your settings stay.
 
 ## Try it
 
-The **Try it** list on the page names everything that still needs a real-world check. Where it
+The **Try it** list (Settings) names everything that still needs a real-world check. Where it
 helps, it has an On/Off switch. Tick ✓ or ✗ and add a note; open-sonar keeps your answers
 (`GET /api/v1/state` → `trials`).

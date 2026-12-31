@@ -63,6 +63,8 @@ pub struct AppInfo {
     pub muted: bool,
     /// Volume inside its channel, set by the user (1.0 = follow the channel).
     pub app_volume: f32,
+    /// The user placed it or set its volume (filled in by the API).
+    pub remembered: bool,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -575,7 +577,10 @@ impl Engine {
         for (exe, ch) in new_rules {
             // Unless the user took it out of its channel during this pass.
             if !st.config.unrouted.contains(&exe) {
-                st.config.rules.entry(exe).or_insert(ch);
+                if let std::collections::btree_map::Entry::Vacant(v) = st.config.rules.entry(exe.clone()) {
+                    v.insert(ch);
+                    st.config.auto_rules.get_or_insert_default().insert(exe);
+                }
             }
         }
         if let (true, Some(m)) = (cfg.enabled, &self.mic) {
@@ -963,6 +968,7 @@ fn apps(render: &[Session], cfg: &Config, names: &HashMap<String, String>, label
             volume: s.volume,
             muted: s.muted,
             app_volume: cfg.app_volume.get(&key).copied().unwrap_or(1.0),
+            remembered: false,
         });
         // Leftover sessions on other devices are listed too: show the one that is playing.
         if s.active && !app.playing {
@@ -980,6 +986,7 @@ fn apps(render: &[Session], cfg: &Config, names: &HashMap<String, String>, label
             volume: 0.0,
             muted: false,
             app_volume: cfg.app_volume.get(exe).copied().unwrap_or(1.0),
+            remembered: false,
         });
     }
     by_exe.into_values().collect()

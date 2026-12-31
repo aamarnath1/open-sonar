@@ -49,6 +49,9 @@ pub struct Config {
     pub channels: BTreeMap<String, Channel>,
     /// lower-case exe name -> channel id ("game", "chat", "media", "aux").
     pub rules: BTreeMap<String, String>,
+    /// lower-case exe names whose rule came from `default_channel`, not from the user: the page does
+    /// not list them once they are closed. None = a config from before this was kept.
+    pub auto_rules: Option<BTreeSet<String>>,
     /// "exe|out" / "exe|in" -> device the app was pinned to before open-sonar changed it
     /// (None = Windows default). Used by "Reset routing" to put everything back.
     pub original_pins: BTreeMap<String, Option<String>>,
@@ -622,6 +625,7 @@ impl Default for Config {
             master_rest: 1.0,
             channels: ALL_CHANNELS.iter().map(|c| (c.to_string(), Channel::default())).collect(),
             rules: BTreeMap::new(),
+            auto_rules: None,
             original_pins: BTreeMap::new(),
             default_channel: None,
             app_volume: BTreeMap::new(),
@@ -665,6 +669,11 @@ impl Config {
 
     /// The saved config, or None if there is none. A file that cannot be read (e.g. edited by
     /// hand) is moved aside to config.broken.json rather than silently replaced.
+    /// The user placed this app or set its volume (lower-case exe name).
+    pub fn remembers(&self, exe: &str) -> bool {
+        self.app_volume.contains_key(exe) || (self.rules.contains_key(exe) && !self.auto_rules.as_ref().is_some_and(|a| a.contains(exe)))
+    }
+
     pub fn load() -> Option<Self> {
         Self::load_from(&path())
     }
@@ -689,6 +698,10 @@ impl Config {
         };
         for ch in ALL_CHANNELS {
             c.channels.entry(ch.to_string()).or_default();
+        }
+        if c.auto_rules.is_none() {
+            // Older config: a rule for the default channel was most likely made by it.
+            c.auto_rules = Some(c.rules.iter().filter(|(_, ch)| Some(*ch) == c.default_channel.as_ref()).map(|(exe, _)| exe.clone()).collect());
         }
         Some(c)
     }
@@ -1076,6 +1089,21 @@ pub mod tests {
     }
 
     #[test]
+    fn older_config_tells_placed_apps_from_automatic_ones() {
+        let d = temp_dir("auto-rules");
+        let p = d.join("config.json");
+        std::fs::write(&p, r#"{"default_channel": "game", "rules": {"setup.tmp": "game", "bf6.exe": "game", "spotify.exe": "media"}, "app_volume": {"bf6.exe": 0.5}}"#).unwrap();
+        let mut c = Config::load_from(&p).unwrap();
+        assert!(!c.remembers("setup.tmp") && c.remembers("bf6.exe") && c.remembers("spotify.exe") && !c.remembers("unknown.exe"));
+        // Once kept, a new default channel does not change who placed what.
+        c.default_channel = Some("media".into());
+        c.save_to(&p);
+        let c = Config::load_from(&p).unwrap();
+        assert!(!c.remembers("setup.tmp") && c.remembers("spotify.exe"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn colors_parse_only_as_six_hex_digits() {
         assert_eq!(parse_rgb("ff8000"), Some([255, 128, 0]));
         assert_eq!(parse_rgb("000001"), Some([0, 0, 1]));
@@ -1090,6 +1118,7 @@ pub mod tests {
         let p = d.join("config.json");
         Config::default().save_to(&p);
         let mut c = Config::default();
+        c.auto_rules = Some(BTreeSet::from(["setup.tmp".into()]));
         c.channels.get_mut("media").unwrap().fallback = Some("hp".into());
         c.setups.insert("TV".into(), BTreeMap::from([("media".into(), Some("tv".into())), ("mic".into(), None)]));
         c.gear.insert("Apex".into(), GearConfig {

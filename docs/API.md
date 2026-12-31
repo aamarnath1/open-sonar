@@ -81,6 +81,8 @@ Everything the mixer page shows. Poll every 1-2 s.
   - `playing` (added 2026-12-30): a stream is running right now.
   - `volume` / `muted`: the app's actual Windows session values (after open-sonar's math).
   - `app_volume`: the user's per-app level inside its channel.
+  - `remembered` (added 2026-12-30): the user placed the app or set its volume. `false` = it only joined
+    the channel for new apps; clients can leave those out once they are closed.
 - `headset`: `null` when no Nova 7 dongle is plugged in.
   - `connected`: false = headset switched off; the other fields then keep their last known values.
   - `battery`: 0-100. `charging`: bool.
@@ -166,6 +168,11 @@ Body: `{"device": "<device id>" | null, "profile": "<profile id>" | null}`. Reme
 `profile: null` forgets) the profile this channel uses while it plays on `device` (`null` =
 Windows default). It switches by itself when the active device changes, fallback included. 404
 for a profile that is not on this channel. Replies with the full state.
+
+### `DELETE /api/v1/apps/{exe}` (added 2026-12-30)
+
+Forgets the app's channel and volume. The next time it plays it counts as a new app. Replies with the
+full state.
 
 ### `PUT /api/v1/apps/{exe}` (stable)
 

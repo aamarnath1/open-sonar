@@ -298,6 +298,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                 match change.get("channel").map(text_or_null).transpose()? {
                     Some(Some(ch)) if OUTPUT_CHANNELS.contains(&ch) => {
                         st.config.rules.insert(exe.clone(), ch.to_string());
+                        st.config.auto_rules.get_or_insert_default().remove(&exe);
                         st.config.unrouted.remove(&exe);
                     }
                     Some(Some(_)) => return Err(bad("channel must be game, chat, media or aux")),
@@ -315,6 +316,19 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                         st.config.app_volume.insert(exe, v);
                     }
                 }
+                st.config.save();
+            }
+            let _ = tx.send(Cmd::Wake);
+            Ok(Reply::Json(state_json(state)))
+        }
+        (Method::Delete, ["api", "v1", "apps", exe]) => {
+            let exe = exe.to_lowercase();
+            {
+                let mut st = crate::lock(&state);
+                st.config.rules.remove(&exe);
+                st.config.auto_rules.get_or_insert_default().remove(&exe);
+                st.config.app_volume.remove(&exe);
+                st.config.unrouted.remove(&exe);
                 st.config.save();
             }
             let _ = tx.send(Cmd::Wake);
@@ -1036,7 +1050,9 @@ fn state_json(state: &State) -> Value {
         let exe = a.exe.to_lowercase();
         a.channel = c.rules.get(&exe).cloned();
         a.app_volume = c.app_volume.get(&exe).copied().unwrap_or(1.0);
+        a.remembered = c.remembers(&exe);
     }
+    apps.retain(|a| a.channel.is_some() || !a.device.is_empty()); // closed and just forgotten
     json!({
         "enabled": c.enabled,
         "channels": channels,
@@ -1226,6 +1242,27 @@ mod tests {
         assert_eq!((v["channels"][3]["deviceMissing"].as_bool(), &v["channels"][3]["activeDevice"]), (Some(true), &json!("{0.0.0.00000000}.{out}")));
         assert_eq!(call(&s, Method::Put, "/api/v1/channels/nope", r#"{"volume": 1}"#).0, 404);
         assert_eq!(call(&s, Method::Put, "/api/v1/channels/game", "not json").0, 400);
+    }
+
+    #[test]
+    fn placed_apps_are_remembered_until_forgotten() {
+        let s = state();
+        {
+            let mut st = crate::lock(&s);
+            st.config.rules = [("setup.tmp", "game"), ("bf6.exe", "game")].map(|(a, b)| (a.to_string(), b.to_string())).into();
+            st.config.auto_rules = Some(["setup.tmp", "bf6.exe"].map(String::from).into());
+            st.snapshot.apps = ["setup.tmp", "bf6.exe"].map(|exe| crate::engine::AppInfo {
+                exe: exe.into(), name: exe.into(), channel: None, device: String::new(), playing: false, volume: 0.0, muted: false, app_volume: 1.0, remembered: false,
+            }).into();
+        }
+        let seen = |v: &Value| v["apps"].as_array().unwrap().iter().map(|a| (a["exe"].as_str().unwrap().to_string(), a["remembered"] == true)).collect::<Vec<_>>();
+        let (_, v) = call(&s, Method::Get, "/api/v1/state", "");
+        assert_eq!(seen(&v), [("setup.tmp".into(), false), ("bf6.exe".into(), false)], "placed by the default channel");
+        let (_, v) = call(&s, Method::Put, "/api/v1/apps/bf6.exe", r#"{"channel": "game"}"#);
+        assert_eq!(seen(&v)[1], ("bf6.exe".into(), true), "placed by the user, even in the same channel");
+        let (code, v) = call(&s, Method::Delete, "/api/v1/apps/BF6.exe", "");
+        assert_eq!((code, seen(&v)), (200, vec![("setup.tmp".into(), false)]));
+        assert!(!crate::lock(&s).config.unrouted.contains("bf6.exe"), "forgotten, not kept out");
     }
 
     #[test]
