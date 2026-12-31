@@ -89,16 +89,24 @@ fn watch(state: &State) {
                     .map(|g| {
                         let c = st.config.gear.get(&g.name);
                         let p = c.map(|c| c.in_use(&front));
-                        let s = p.map(|p| p.screen.clone()).unwrap_or_default();
+                        // Of an animation only the picture that is due now: the others can be a lot of text.
+                        let due = p.filter(|p| p.screen.mode == ScreenMode::Picture).and_then(|p| {
+                            let f = &p.screen.frames;
+                            if f.len() > 1 {
+                                pause = pause.min(p.screen.delay_ms as u64);
+                            }
+                            f.get(start.elapsed().as_millis() as usize / p.screen.delay_ms.max(1) as usize % f.len().max(1)).and_then(|f| crate::config::parse_frame(f))
+                        });
+                        let s = p.map(|p| p.screen.without_frames()).unwrap_or_default();
                         if let Some(name) = names.look(&g.name, p.map_or("", |p| &p.name)).filter(|_| st.config.show_profile_name) {
-                            return (g, s, name_parts(name, c.and_then(|c| c.profiles.iter().position(|p| p.name == name).filter(|&i| i < 5 && c.profiles.len() > 1))), true);
+                            return (g, s, name_parts(name, c.and_then(|c| c.profiles.iter().position(|p| p.name == name).filter(|&i| i < 5 && c.profiles.len() > 1))), due, true);
                         }
                         let parts = if s.mode == ScreenMode::Live { live(&s, &st, g, p.map_or("", |p| &p.name), &popup, &info, start.elapsed().as_secs()) } else { Vec::new() };
-                        (g, s, parts, false)
+                        (g, s, parts, due, false)
                     })
                     .collect()
             };
-            for (g, s, mut parts, flash) in wanted {
+            for (g, s, mut parts, due, flash) in wanted {
                 if let Some(Part::Wave(bars)) = parts.first_mut() {
                     if heard.elapsed().as_millis() as u64 >= WAVE_MS - 20 {
                         heard = Instant::now();
@@ -112,13 +120,7 @@ fn watch(state: &State) {
                     _ if flash => Some(draw(&parts, s.font, 0).0),
                     ScreenMode::Off => None,
                     _ if s.idle_mins > 0 && idle_secs() >= s.idle_mins as u32 * 60 => Some(vec![0; SCREEN_BYTES]),
-                    ScreenMode::Picture => {
-                        if s.frames.len() > 1 {
-                            pause = pause.min(s.delay_ms as u64);
-                        }
-                        let i = start.elapsed().as_millis() as usize / s.delay_ms.max(1) as usize;
-                        s.frames.get(i % s.frames.len().max(1)).and_then(|f| crate::config::parse_frame(f))
-                    }
+                    ScreenMode::Picture => due,
                     ScreenMode::Live => {
                         let (mut frame, moving) = draw(&parts, s.font, start.elapsed().as_millis() as usize / SCROLL_MS * 4);
                         if moving {
@@ -323,7 +325,7 @@ fn loudness(audio: &mut Option<windows::Win32::Media::Audio::IMMDeviceEnumerator
         *audio = crate::audio::enumerator().ok();
     }
     let peaks = audio.as_ref().and_then(|e| crate::audio::session_peaks(e).ok()).unwrap_or_default();
-    (peaks.iter().fold(0f32, |a, p| a.max(p.1)).sqrt() * 100.0).min(100.0) as u8
+    (peaks.iter().fold(0f32, |a, p| a.max(p.2)).sqrt() * 100.0).min(100.0) as u8
 }
 
 /// Move the picture by a pixel every minute, so that the same pixels are not always lit.

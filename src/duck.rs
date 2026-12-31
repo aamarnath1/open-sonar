@@ -4,7 +4,7 @@
 //! The engine records each ducked app's normal volume in BASE; this loop sets base x gain.
 
 use crate::engine::State;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -39,7 +39,6 @@ pub fn run(state: State) {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
     }
     let Ok(e) = crate::audio::enumerator() else { return };
-    let mut names: HashMap<u32, String> = HashMap::new();
     let (mut hold, mut applied) = (0u32, 1.0f32);
     loop {
         let (duck, rules) = {
@@ -49,11 +48,7 @@ pub fn run(state: State) {
         let mut g = gain();
         if duck.enabled {
             let peaks = crate::audio::session_peaks(&e).unwrap_or_default();
-            let voice = peaks.iter().any(|(pid, peak)| {
-                *peak > duck.threshold
-                    && names.entry(*pid).or_insert_with(|| crate::audio::exe_name(*pid).unwrap_or_default().to_lowercase()).as_str() != ""
-                    && rules.get(&names[pid]).map(String::as_str) == Some("chat")
-            });
+            let voice = peaks.iter().any(|(_, exe, peak)| *peak > duck.threshold && rules.get(&exe.to_lowercase()).map(String::as_str) == Some("chat"));
             (g, hold) = step(g, voice, hold, duck.amount_db);
         } else {
             (g, hold) = (1.0, 0);
@@ -72,9 +67,6 @@ pub fn run(state: State) {
                 log!("ducking {}", if g < 0.99 { "on (voice in Chat)" } else { "off" });
             }
             applied = g;
-        }
-        if names.len() > 500 {
-            names.clear();
         }
         std::thread::sleep(Duration::from_millis(if duck.enabled { 50 } else { 500 }));
     }

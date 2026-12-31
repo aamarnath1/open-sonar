@@ -101,8 +101,23 @@ pub fn sessions(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Vec<Session>
     Ok(out)
 }
 
-/// Peak level (0..1) of every output session right now, as (pid, peak).
-pub fn session_peaks(e: &IMMDeviceEnumerator) -> Result<Vec<(u32, f32)>> {
+/// The level meters of all output sessions. Finding them takes several ms, reading them almost nothing.
+struct Meters(std::time::Instant, Vec<(u32, String, IAudioMeterInformation)>);
+// Core Audio objects may be used from any thread of the multithreaded apartment, which all users are in.
+unsafe impl Send for Meters {}
+static METERS: std::sync::Mutex<Option<Meters>> = std::sync::Mutex::new(None);
+
+/// Peak level (0..1) of every output session right now, as (pid, exe, peak). A session that was just
+/// opened is in it within two seconds.
+pub fn session_peaks(e: &IMMDeviceEnumerator) -> Result<Vec<(u32, String, f32)>> {
+    let mut m = crate::lock(&METERS);
+    if m.as_ref().is_none_or(|m| m.0.elapsed().as_secs() >= 2) {
+        *m = Some(Meters(std::time::Instant::now(), find_meters(e)?));
+    }
+    Ok(m.iter().flat_map(|m| &m.1).map(|(pid, exe, meter)| (*pid, exe.clone(), unsafe { meter.GetPeakValue() }.unwrap_or(0.0))).collect())
+}
+
+fn find_meters(e: &IMMDeviceEnumerator) -> Result<Vec<(u32, String, IAudioMeterInformation)>> {
     let mut out = Vec::new();
     for dev in active(e, eRender)? {
         let mgr: IAudioSessionManager2 = unsafe { dev.Activate(CLSCTX_ALL, None)? };
@@ -111,8 +126,8 @@ pub fn session_peaks(e: &IMMDeviceEnumerator) -> Result<Vec<(u32, f32)>> {
             let ctl: IAudioSessionControl2 = unsafe { list.GetSession(i)? }.cast()?;
             let pid = unsafe { ctl.GetProcessId() }.unwrap_or(0);
             let Ok(meter) = ctl.cast::<IAudioMeterInformation>() else { continue };
-            if pid != 0 {
-                out.push((pid, unsafe { meter.GetPeakValue() }.unwrap_or(0.0)));
+            if let Some(exe) = exe_name(pid).filter(|_| pid != 0) {
+                out.push((pid, exe, meter));
             }
         }
     }
@@ -170,6 +185,22 @@ fn exe_path(pid: u32) -> Option<String> {
         let _ = CloseHandle(h);
         ok.ok()?;
         Some(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+/// Pids of every running process. Much cheaper than a snapshot with their names.
+pub fn all_pids() -> Vec<u32> {
+    let mut ids = vec![0u32; 2048];
+    loop {
+        let (size, mut used) = ((ids.len() * 4) as u32, 0);
+        if unsafe { windows::Win32::System::ProcessStatus::EnumProcesses(ids.as_mut_ptr(), size, &mut used) }.is_err() {
+            return Vec::new();
+        }
+        if used < size {
+            ids.truncate(used as usize / 4);
+            return ids;
+        }
+        ids.resize(ids.len() * 2, 0);
     }
 }
 

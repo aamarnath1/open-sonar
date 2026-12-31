@@ -307,6 +307,11 @@ impl Default for Screen {
 }
 
 impl Screen {
+    /// A copy of everything but the pictures.
+    pub fn without_frames(&self) -> Screen {
+        Screen { frames: Vec::new(), items: self.items.clone(), text: self.text.clone(), ..*self }
+    }
+
     /// These settings with the fields in `change` replaced.
     pub fn with(&self, change: &serde_json::Value) -> Result<Screen, String> {
         let mut all = serde_json::to_value(self).map_err(|e| e.to_string())?;

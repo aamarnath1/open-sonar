@@ -126,6 +126,8 @@ struct Engine {
     pipes: HashMap<u32, crate::pipe::Pipe>,
     /// The processed-mic pipe (real mic -> mic profile -> CABLE Input), while something listens.
     mic_pipe: Option<crate::pipe::Pipe>,
+    /// pid -> parent, read again only when an app with sound is not in it yet.
+    parents: HashMap<u32, u32>,
     /// exe path -> display name (read once per exe).
     labels: HashMap<String, String>,
     /// Channels whose device was missing on the last pass (to log changes once).
@@ -190,7 +192,7 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
     let events: IMMNotificationClient = DeviceEvents(tx.clone()).into();
     let _ = unsafe { e.RegisterEndpointNotificationCallback(&events) };
     let policy = Policy::new().ok();
-    let mut eng = Engine { state, tx, master: None, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, first_pass: true, monitor_level: Default::default() };
+    let mut eng = Engine { state, tx, master: None, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, first_pass: true, monitor_level: Default::default() };
     match crate::policy::Defaults::new() {
         Ok(d) => eng.defaults = Some(d),
         Err(e) => log!("engine: PolicyConfig (Windows default devices) unavailable: {e}"),
@@ -425,13 +427,16 @@ impl Engine {
         if let Some(sink) = &sink {
             let on_sink: Vec<&Session> = render.iter().filter(|s| &s.device_id == sink).collect();
             let pids: HashSet<u32> = on_sink.iter().map(|s| s.pid).collect();
-            let parents = audio::parents();
+            if render.iter().any(|s| !self.parents.contains_key(&s.pid)) {
+                self.parents = audio::parents();
+            }
+            let parents = &self.parents;
             let streams: Vec<(u32, &str, bool)> = render.iter().map(|s| (s.pid, s.device_id.as_str(), s.active)).collect();
             // An actual device instead of "Windows default", so a pipe moves when the default does.
             let default_out = audio::default_id(&self.e, eRender).filter(|d| d != sink);
             for s in on_sink {
                 // A child of another captured process is already in that capture (process tree).
-                if ancestors(s.pid, &parents).any(|p| pids.contains(&p)) {
+                if ancestors(s.pid, parents).any(|p| pids.contains(&p)) {
                     continue;
                 }
                 let exe = s.exe.to_lowercase();
@@ -446,7 +451,7 @@ impl Engine {
                     (None, None) => None,
                 };
                 if let Some((dev, ch)) = target {
-                    if needs_pipe(s.pid, sink, ch.is_some(), &streams, &parents) {
+                    if needs_pipe(s.pid, sink, ch.is_some(), &streams, parents) {
                         want.insert(s.pid, (dev.or_else(|| default_out.clone()), ch));
                     }
                 }

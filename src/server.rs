@@ -924,8 +924,7 @@ fn levels(state: &State, e: &IMMDeviceEnumerator) -> Value {
     crate::pipe::keep_mic_metered(mic_dev.clone());
     let mut apps = serde_json::Map::new();
     let mut channels: std::collections::BTreeMap<&str, f32> = OUTPUT_CHANNELS.iter().map(|c| (*c, 0.0)).collect();
-    for (pid, peak) in peaks {
-        let Some(exe) = crate::audio::exe_name(pid) else { continue };
+    for (_, exe, peak) in peaks {
         let lower = exe.to_lowercase();
         let prev = apps.get(&exe).and_then(Value::as_f64).unwrap_or(0.0) as f32;
         apps.insert(exe, json!(prev.max(peak)));
