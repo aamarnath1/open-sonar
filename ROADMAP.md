@@ -59,6 +59,13 @@ Only two devices were tried here (Arctis Nova 7 Gen 2, Apex Pro TKL Wireless Gen
   known for its family, or a sweep to see what answers. Some commands erase or flash.
 - **Gate:** a report from a device that is not ours is enough to add its row to `BOARDS`.
 
+### Mac
+- [ ] My gear on a Mac: colors, actuation, screen, headset settings. The USB layer (`src/hid.rs`) needs a Mac
+      version, and the audio modules stay out of that build.
+- [ ] A download for it, built on GitHub.
+- [ ] Mixer: looked at after that. Windows and macOS route sound in completely different ways.
+- **Gate:** tried by hand on a real MacBook with a keyboard and a headset.
+
 ### Phase 4: bindings, shortcuts and macros
 - [ ] Bind a key or combination to: another key, media, launch an app, a Windows shortcut, a
       profile, any open-sonar action, or nothing.
@@ -84,15 +91,41 @@ Only two devices were tried here (Arctis Nova 7 Gen 2, Apex Pro TKL Wireless Gen
 
 ## 2.0: ideas
 
-- Discord on the keyboard's screen: who is talking, calls, messages.
-- Games on the screen and the keys: health, ammo, timers.
-- Social features.
+From a look at what other apps do and what their users ask for (2026-12-30).
+
+Sound:
+- [x] Drag the EQ curve instead of ten sliders, with plain names (rumble, warmth, voices, footsteps, sparkle).
+- [ ] Hold to hear the original, at the same loudness.
+- [ ] A sound per game that switches by itself, like keyboard profiles do.
+- [ ] A light when a sound is turned down to avoid clipping.
+- [ ] Import headphone corrections in AutoEq's text format.
+- [ ] Record and replay five seconds of the mic, before and after.
+
+Keyboard:
+- [x] Hold Ctrl, Alt or Win: only the keys with a shortcut in this app light up.
+- [x] A pet on the screen that reacts to typing, and typing speed.
+- [x] Share a theme or a sound as a short code. No server; shown before it is used.
+- [ ] Ripples when typing, and lights that follow music.
+- [ ] Health, ammo and bomb timer in CS2 through Valve's own game state feed.
+- Listening to keys must stay on the PC, count nothing but totals, and be off until turned on. No macros that play
+  for the user, and nothing that reads or changes a game: anti-cheat systems object to both.
+
+Later: Discord on the keyboard's screen, Snake or other small games there.
 
 ## Not in 1.5
 
-Writing profiles into the keyboard for use without the PC. It erases and rewrites flash
-memory with a layout worked out by others, so a mistake can break a stored profile. It needs a
-backup and restore first. Mice stay with whoever owns one.
+Writing profiles into the keyboard for use without the PC. Apex keyboards with onboard profiles keep five,
+the Nova 7 one set of settings, mice one. It erases and rewrites flash memory. For the wireless 2022 and
+later boards no working write is published anywhere, and a whole-profile write once left an older Apex Pro sending
+random keys. Steps, each only when the one before is proven:
+1. Read all five profiles over the cable, twice, with equal results. Only the read command is allowed in the code.
+2. Keep them as a backup file, and see that one change made in GG changes only the expected bytes.
+3. Write a profile's own unchanged bytes back to one the owner can lose, and compare.
+4. Only then "Save to keyboard": one click, never by itself, and nothing when the data is the same.
+
+Firmware updates are not planned: on some boards they use the same commands as profiles, and a mistake can break the
+device for good.
+ Mice stay with whoever owns one.
 
 ## Next
 

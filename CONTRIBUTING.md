@@ -26,7 +26,9 @@ what answers.** Some commands erase or flash firmware. Pull requests that do thi
 1. For anything bigger than a fix, open an issue first, so nobody does work that will not be merged.
 2. Fork the repository, make a branch, and keep the pull request to one thing.
 3. Run `cargo test`. It needs no audio devices or SteelSeries gear.
-4. Say in the pull request which device and firmware you tried it on. "Not tried on a device" is fine if you
+4. Commit messages name nobody but the author: no `Co-Authored-By`, `Signed-off-by` or "Generated with" lines. The
+   checks refuse them. `git config core.hooksPath .githooks` tells you before you push.
+5. Say in the pull request which device and firmware you tried it on. "Not tried on a device" is fine if you
    say so.
 
 The maintainer reviews and merges every pull request. Contributions are under the [MIT license](LICENSE).

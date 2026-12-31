@@ -73,14 +73,14 @@ impl Pipe {
         let slot = Arc::new(Mutex::new(Some(eq)));
         let (s, e, d) = (stop.clone(), slot.clone(), device.clone());
         let (monitor, surround) = (opts.monitor.as_ref().map(|(dev, _)| dev.clone()), opts.surround);
-        let thread = std::thread::spawn(move || {
+        let thread = std::thread::Builder::new().name("eq sound".into()).spawn(move || {
             if let Err(err) = run(&source, d.as_deref(), &s, &e, &opts) {
                 if opts.surround || opts.monitor.is_some() {
                     log!("pipe ended: {err}");
                 }
             }
         });
-        Pipe { stop, eq: slot, thread: Some(thread), device, key, monitor, surround }
+        Pipe { stop, eq: slot, thread: thread.ok(), device, key, monitor, surround }
     }
 
     pub fn set_eq(&mut self, eq: Eq, key: String) {

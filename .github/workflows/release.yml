@@ -1,0 +1,49 @@
+name: installer
+# A tag like v0.9.0 publishes a release with the installer. Pull requests only build and try it.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [scripts/installer.iss, .github/workflows/release.yml, Cargo.toml, "src/**", "ui/**"]
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo +stable-x86_64-pc-windows-gnu build --release --locked
+          if ($LASTEXITCODE) { exit 1 }
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") { throw "The tag is $env:GITHUB_REF_NAME, Cargo.toml says $version" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$version" scripts\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Install, update and uninstall it
+        shell: pwsh
+        run: ./scripts/try-installer.ps1 -Setup (Get-Item dist\open-sonar-setup-*.exe).FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open-sonar-setup
+          path: dist/open-sonar-setup-*.exe
+          retention-days: 14
+  publish:
+    if: github.ref_type == 'tag'
+    needs: installer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: open-sonar-setup
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" open-sonar-setup-*.exe --verify-tag --title "open-sonar ${GITHUB_REF_NAME#v}" --generate-notes

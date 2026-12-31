@@ -7,7 +7,8 @@ use crate::engine::{Cmd, State};
 use crate::hid::{self, Hid};
 use serde::Serialize;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 /// Nova 7 family product ids. `true` = battery reported as 0-100, `false` = 0-4 steps.
 pub const PRODUCTS: [(u16, bool); 12] = [
     (0x2202, false),
@@ -56,9 +57,17 @@ pub fn queue_writes(payloads: Vec<Vec<u8>>) {
 
 /// GG (or its engine) is running: it owns the headset settings, so open-sonar only reads them.
 pub fn gg_running() -> bool {
-    ["SteelSeriesGG.exe", "SteelSeriesEngine.exe", "SteelSeriesGGClient.exe", "SteelSeriesSonar.exe"]
-        .iter()
-        .any(|exe| !crate::audio::process_pids(exe).is_empty())
+    const GG: [&str; 4] = ["SteelSeriesGG.exe", "SteelSeriesEngine.exe", "SteelSeriesGGClient.exe", "SteelSeriesSonar.exe"];
+    // Asked all the time from several threads: looked up once a second, and only for new processes.
+    static SEEN: std::sync::Mutex<Option<(Instant, HashMap<u32, bool>)>> = std::sync::Mutex::new(None);
+    let mut seen = crate::lock(&SEEN);
+    if seen.as_ref().is_none_or(|s| s.0.elapsed().as_secs() >= 1) {
+        let old = seen.take().map(|s| s.1).unwrap_or_default();
+        let is_gg = |pid| old.get(&pid).copied().or_else(|| crate::audio::exe_name(pid).map(|exe| GG.iter().any(|g| g.eq_ignore_ascii_case(&exe))));
+        let now = crate::audio::all_pids().into_iter().filter_map(|pid| Some((pid, is_gg(pid)?))).collect();
+        *seen = Some((Instant::now(), now));
+    }
+    seen.as_ref().is_some_and(|s| s.1.values().any(|gg| *gg))
 }
 
 fn watch(state: State, tx: Sender<Cmd>) {

@@ -108,12 +108,14 @@ pub struct Eq {
     denoise: Option<Denoise>,
     gate: Option<Gate>,
     impact: Option<Impact>,
+    spatial: Option<Spatial>,
+    boost: f32,
 }
 
 impl Eq {
     pub fn new(bands: &[Band], gain_db: f32, rate: f32, channels: usize) -> Eq {
         let stages = bands.iter().filter(|b| b.enabled && (b.gain != 0.0 || matches!(b.filter, Filter::LowPass | Filter::HighPass))).map(|b| Biquad::new(b, rate, channels)).collect();
-        Eq { gain: 10f32.powf(gain_db / 20.0), stages, channels, agc: None, denoise: None, gate: None, impact: None }
+        Eq { gain: 10f32.powf(gain_db / 20.0), stages, channels, agc: None, denoise: None, gate: None, impact: None, spatial: None, boost: 1.0 }
     }
 
     /// Add voice noise suppression (RNNoise) first in the chain; `amount` 0..1 mixes it in.
@@ -131,6 +133,18 @@ impl Eq {
     /// Add a noise gate (closes below `threshold_db`) after noise suppression.
     pub fn with_gate(mut self, threshold_db: f32, rate: f32) -> Eq {
         self.gate = Some(Gate::new(threshold_db, rate, self.channels));
+        self
+    }
+
+    /// Spatial audio for headphones, `width` 0..1 wide (stereo only).
+    pub fn with_spatial(mut self, width: f32, rate: f32) -> Eq {
+        self.spatial = Some(Spatial::new(width, rate));
+        self
+    }
+
+    /// Louder by `db` at the end; the limiter after it catches the peaks.
+    pub fn with_boost(mut self, db: f32) -> Eq {
+        self.boost = 10f32.powf(db / 20.0);
         self
     }
 
@@ -161,6 +175,63 @@ impl Eq {
         }
         if let Some(agc) = &mut self.agc {
             agc.process(samples);
+        }
+        if let Some(s) = &mut self.spatial {
+            s.process(samples);
+        }
+        if self.boost != 1.0 {
+            samples.iter_mut().for_each(|x| *x *= self.boost);
+        }
+    }
+}
+
+/// Stereo as if it came from two speakers in a room instead of from inside the head: each side also
+/// reaches the other ear, later and quieter, and a few soft reflections follow. A plain level and time
+/// model like `Surround`, so no measured data and no licence question.
+pub struct Spatial {
+    far: f32,
+    near: f32,
+    delay: usize,
+    side: f32,
+    /// Reflections: (delay in frames, gain); every other one swaps sides.
+    echoes: [(usize, f32); 4],
+    hist: Vec<[f32; 2]>,
+    at: usize,
+    /// Reflections lose their treble on the walls.
+    soft: [f32; 2],
+}
+
+impl Spatial {
+    pub fn new(width: f32, rate: f32) -> Spatial {
+        let width = width.clamp(0.0, 1.0);
+        let a = (30.0 + 50.0 * width).to_radians(); // where the speakers stand
+        let far = 10f32.powf(-10.0 * a.sin() / 20.0) * 0.6;
+        let near = 1.0 / (1.0 + far); // the middle keeps its level
+        let delay = (0.0875 / 343.0 * (a + a.sin()) * rate) as usize;
+        let echoes = [(11.3, 0.20), (17.9, 0.16), (23.7, 0.12), (31.1, 0.09)].map(|(ms, g): (f32, f32)| ((ms * rate / 1000.0) as usize, g * width));
+        Spatial { far, near, delay, side: 1.0 + 0.6 * width, echoes, hist: vec![[0.0; 2]; (0.035 * rate) as usize], at: 0, soft: [0.0; 2] }
+    }
+
+    fn process(&mut self, samples: &mut [f32]) {
+        let n = self.hist.len();
+        for f in samples.chunks_exact_mut(2) {
+            // Wider: more of what differs between the sides.
+            let (mid, side) = ((f[0] + f[1]) * 0.5, (f[0] - f[1]) * 0.5 * self.side);
+            let x = [mid + side, mid - side];
+            self.hist[self.at] = x;
+            let back = |d: usize| self.hist[(self.at + n - d) % n];
+            let late = back(self.delay);
+            let mut wet = [0.0; 2];
+            for (i, (d, g)) in self.echoes.iter().enumerate() {
+                let e = back(*d);
+                wet[0] += e[i % 2] * g;
+                wet[1] += e[1 - i % 2] * g;
+            }
+            for ear in 0..2 {
+                self.soft[ear] += 0.35 * (wet[ear] - self.soft[ear]);
+                f[ear] = self.near * (x[ear] + self.far * late[1 - ear]) + self.soft[ear];
+            }
+            self.at = (self.at + 1) % n;
         }
     }
 }
@@ -508,6 +579,32 @@ mod tests {
 
     fn band(filter: Filter, frequency: f32, gain: f32) -> Band {
         Band { enabled: true, filter, frequency, gain, q: 0.7071 }
+    }
+
+    #[test]
+    fn spatial_reaches_the_other_ear_later_and_keeps_the_level() {
+        for width in [0.0, 0.5, 1.0] {
+            let mut click = vec![0.0; 48_00 * 2];
+            click[0] = 1.0; // left only
+            Spatial::new(width, 48_000.0).process(&mut click);
+            let first = |ear: usize| (0..4800).find(|i| click[i * 2 + ear].abs() > 0.05 && (ear == 0 || *i > 0)).unwrap();
+            assert_eq!(first(0), 0);
+            assert!((10..40).contains(&first(1)), "{width}: {}", first(1));
+            assert!(click[first(1) * 2 + 1] < click[0]);
+            // The same sound on both sides stays about as loud (echoes add a little).
+            let mut x: Vec<f32> = (0..48_000).flat_map(|i| { let v = 0.1 * (2.0 * PI * 300.0 * i as f32 / 48_000.0).sin(); [v, v] }).collect();
+            let mut s = Spatial::new(width, 48_000.0);
+            s.process(&mut x);
+            let rms = (x[48_000..].iter().map(|v| v * v).sum::<f32>() / 48_000.0).sqrt() / (0.1 / 2f32.sqrt());
+            assert!((0.6..1.6).contains(&rms), "{width}: {rms}");
+        }
+    }
+
+    #[test]
+    fn boost_is_in_db() {
+        let mut x = vec![0.1; 200];
+        Eq::new(&[], 0.0, 48_000.0, 2).with_boost(6.0).process(&mut x);
+        assert!((x[100] - 0.1995).abs() < 0.001);
     }
 
     #[test]

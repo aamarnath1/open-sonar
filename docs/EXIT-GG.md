@@ -56,7 +56,7 @@ reads these settings. Afterwards it can set them itself:
 - onboard EQ
 - volume limiter
 
-Built: the Headset panel at the bottom of the mixer page (or `PUT /api/v1/headset/settings`).
+Built: My gear › headset (or `PUT /api/v1/headset/settings`).
 open-sonar saves what you set and sends it again each time the headset comes on. Onboard EQ is not
 writable yet.
 

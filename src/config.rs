@@ -29,11 +29,23 @@ pub struct Channel {
     /// None = Windows' default device.
     #[serde(default)]
     pub fallback: Option<String>,
+    /// Louder than 100%, in dB (0-12). A limiter keeps it from clipping.
+    #[serde(default)]
+    pub boost: f32,
+    /// Spatial audio for headphones, and how wide: 0-100.
+    #[serde(default)]
+    pub spatial: bool,
+    #[serde(default = "default_width")]
+    pub width: u8,
+}
+
+fn default_width() -> u8 {
+    50
 }
 
 impl Default for Channel {
     fn default() -> Self {
-        Self { volume: 1.0, muted: false, device: None, fallback: None }
+        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width() }
     }
 }
 
@@ -49,6 +61,9 @@ pub struct Config {
     pub channels: BTreeMap<String, Channel>,
     /// lower-case exe name -> channel id ("game", "chat", "media", "aux").
     pub rules: BTreeMap<String, String>,
+    /// lower-case exe names whose rule came from `default_channel`, not from the user: the page does
+    /// not list them once they are closed. None = a config from before this was kept.
+    pub auto_rules: Option<BTreeSet<String>>,
     /// "exe|out" / "exe|in" -> device the app was pinned to before open-sonar changed it
     /// (None = Windows default). Used by "Reset routing" to put everything back.
     pub original_pins: BTreeMap<String, Option<String>>,
@@ -71,12 +86,20 @@ pub struct Config {
     pub eq: bool,
     /// Pressing the headset's mic-mute button mutes/unmutes the Mic channel too.
     pub mirror_headset_mute: bool,
+    /// Show a keyboard profile's name on the keyboard's screen for a moment when it changes.
+    pub show_profile_name: bool,
     /// Headset settings open-sonar has set (re-sent when the headset comes on).
     pub headset: HeadsetConfig,
     /// Keyboard name -> its profiles of colors and actuation, as set through open-sonar (see gear.rs).
     pub gear: BTreeMap<String, GearConfig>,
     /// Color themes the user made, for any keyboard.
     pub themes: Vec<Theme>,
+    /// Pets for keyboard screens, for any keyboard.
+    pub pets: Vec<Pet>,
+    /// While Ctrl, Alt or Win is held, only the keys that do something with it are lit.
+    pub shortcut_lights: bool,
+    /// Icon and name the user gave a device, by its Windows name without the number of its USB port.
+    pub device_looks: BTreeMap<String, DeviceLook>,
     /// Keep Windows' default devices on the channels' devices (like Sonar did): output = Game,
     /// communications output = Chat, input = Mic (CABLE Output while mic processing is on).
     pub manage_defaults: bool,
@@ -173,6 +196,46 @@ impl Theme {
     }
 }
 
+
+/// An animated figure for the keyboard's screen. Pictures as in `Screen::frames`, the figure in the middle.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Pet {
+    pub name: String,
+    pub idle: Vec<String>,
+    /// One picture per key press, in turn. Empty = `idle`.
+    pub typing: Vec<String>,
+    /// After a minute without keys. Empty = `idle`.
+    pub sleep: Vec<String>,
+}
+
+/// Add a pet, or replace the one with its name.
+pub fn put_pet(pets: &mut Vec<Pet>, new: Pet) -> Result<(), String> {
+    if new.name.trim().is_empty() || new.name.chars().count() > 30 || new.name.chars().any(char::is_control) {
+        return Err("a name needs 1-30 characters".into());
+    }
+    let lists = [&new.idle, &new.typing, &new.sleep];
+    if new.idle.is_empty() || lists.iter().any(|l| l.len() > 12 || l.iter().any(|f| parse_frame(f).is_none())) {
+        return Err(format!("a pet needs 1-12 idle pictures, and at most 12 typing and sleep pictures, each {SCREEN_BYTES} bytes as hex"));
+    }
+    match pets.iter().position(|p| p.name == new.name) {
+        Some(i) => pets[i] = new,
+        None if pets.len() >= 20 => return Err("20 pets are the most".into()),
+        None => pets.push(new),
+    }
+    Ok(())
+}
+
+pub const DEVICE_ICONS: [&str; 11] = ["headphones", "headset", "earbuds", "speaker", "soundbar", "monitor", "tv", "laptop", "mic", "webcam", "cable"];
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct DeviceLook {
+    /// One of DEVICE_ICONS; None = guessed from the name.
+    pub icon: Option<String>,
+    pub name: Option<String>,
+}
+
 /// Add a theme, or put it in the place of the one named `old`.
 pub fn put_theme(themes: &mut Vec<Theme>, old: Option<&str>, new: Theme) -> Result<(), String> {
     new.check()?;
@@ -225,6 +288,8 @@ pub enum ScreenMode {
     Off,
     Picture,
     Live,
+    /// The pet called `Screen::pet`.
+    Pet,
 }
 
 /// What the keyboard's screen shows (see screen.rs).
@@ -249,6 +314,10 @@ pub struct Screen {
     pub font: ScreenFont,
     /// Black on white.
     pub invert: bool,
+    /// Name of a pet in `Config::pets`.
+    pub pet: String,
+    /// Beside the pet: typing speed while typing, else the clock.
+    pub pet_info: bool,
     /// Dark after this many minutes without keyboard or mouse; 0 = never.
     pub idle_mins: u8,
 }
@@ -296,12 +365,19 @@ impl Default for Screen {
             volume: true,
             font: ScreenFont::Clean,
             invert: false,
+            pet: String::new(),
+            pet_info: true,
             idle_mins: 10,
         }
     }
 }
 
 impl Screen {
+    /// A copy of everything but the pictures.
+    pub fn without_frames(&self) -> Screen {
+        Screen { frames: Vec::new(), items: self.items.clone(), text: self.text.clone(), pet: self.pet.clone(), ..*self }
+    }
+
     /// These settings with the fields in `change` replaced.
     pub fn with(&self, change: &serde_json::Value) -> Result<Screen, String> {
         let mut all = serde_json::to_value(self).map_err(|e| e.to_string())?;
@@ -622,6 +698,7 @@ impl Default for Config {
             master_rest: 1.0,
             channels: ALL_CHANNELS.iter().map(|c| (c.to_string(), Channel::default())).collect(),
             rules: BTreeMap::new(),
+            auto_rules: None,
             original_pins: BTreeMap::new(),
             default_channel: None,
             app_volume: BTreeMap::new(),
@@ -629,10 +706,14 @@ impl Default for Config {
             profile: BTreeMap::new(),
             setups: BTreeMap::new(),
             eq: false,
+            show_profile_name: true,
             mirror_headset_mute: false,
             headset: HeadsetConfig::default(),
             gear: BTreeMap::new(),
             themes: Vec::new(),
+            pets: Vec::new(),
+            shortcut_lights: false,
+            device_looks: BTreeMap::new(),
             manage_defaults: false,
             unrouted: BTreeSet::new(),
             volume_set: BTreeSet::new(),
@@ -665,6 +746,11 @@ impl Config {
 
     /// The saved config, or None if there is none. A file that cannot be read (e.g. edited by
     /// hand) is moved aside to config.broken.json rather than silently replaced.
+    /// The user placed this app or set its volume (lower-case exe name).
+    pub fn remembers(&self, exe: &str) -> bool {
+        self.app_volume.contains_key(exe) || (self.rules.contains_key(exe) && !self.auto_rules.as_ref().is_some_and(|a| a.contains(exe)))
+    }
+
     pub fn load() -> Option<Self> {
         Self::load_from(&path())
     }
@@ -689,6 +775,10 @@ impl Config {
         };
         for ch in ALL_CHANNELS {
             c.channels.entry(ch.to_string()).or_default();
+        }
+        if c.auto_rules.is_none() {
+            // Older config: a rule for the default channel was most likely made by it.
+            c.auto_rules = Some(c.rules.iter().filter(|(_, ch)| Some(*ch) == c.default_channel.as_ref()).map(|(exe, _)| exe.clone()).collect());
         }
         Some(c)
     }
@@ -1076,6 +1166,34 @@ pub mod tests {
     }
 
     #[test]
+    fn pets_are_checked_and_replaced_by_name() {
+        let f = "00".repeat(SCREEN_BYTES);
+        let pet = |name: &str, n: usize| Pet { name: name.into(), idle: vec![f.clone(); n], ..Default::default() };
+        let mut v = Vec::new();
+        for bad in [pet("", 1), pet("Rex", 0), pet("Rex", 13), Pet { typing: vec!["00".into()], ..pet("Rex", 1) }] {
+            assert!(put_pet(&mut v, bad).is_err());
+        }
+        put_pet(&mut v, pet("Rex", 1)).unwrap();
+        put_pet(&mut v, pet("Rex", 2)).unwrap();
+        assert_eq!((v.len(), v[0].idle.len()), (1, 2));
+    }
+
+    #[test]
+    fn older_config_tells_placed_apps_from_automatic_ones() {
+        let d = temp_dir("auto-rules");
+        let p = d.join("config.json");
+        std::fs::write(&p, r#"{"default_channel": "game", "rules": {"setup.tmp": "game", "bf6.exe": "game", "spotify.exe": "media"}, "app_volume": {"bf6.exe": 0.5}}"#).unwrap();
+        let mut c = Config::load_from(&p).unwrap();
+        assert!(!c.remembers("setup.tmp") && c.remembers("bf6.exe") && c.remembers("spotify.exe") && !c.remembers("unknown.exe"));
+        // Once kept, a new default channel does not change who placed what.
+        c.default_channel = Some("media".into());
+        c.save_to(&p);
+        let c = Config::load_from(&p).unwrap();
+        assert!(!c.remembers("setup.tmp") && c.remembers("spotify.exe"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn colors_parse_only_as_six_hex_digits() {
         assert_eq!(parse_rgb("ff8000"), Some([255, 128, 0]));
         assert_eq!(parse_rgb("000001"), Some([0, 0, 1]));
@@ -1090,6 +1208,7 @@ pub mod tests {
         let p = d.join("config.json");
         Config::default().save_to(&p);
         let mut c = Config::default();
+        c.auto_rules = Some(BTreeSet::from(["setup.tmp".into()]));
         c.channels.get_mut("media").unwrap().fallback = Some("hp".into());
         c.setups.insert("TV".into(), BTreeMap::from([("media".into(), Some("tv".into())), ("mic".into(), None)]));
         c.gear.insert("Apex".into(), GearConfig {

@@ -27,6 +27,7 @@ mod headset;
 mod hid;
 mod hotkeys;
 mod icon;
+mod keys;
 mod master;
 mod cue;
 mod loopback;
@@ -36,6 +37,7 @@ mod profiles;
 mod screen;
 mod screen_info;
 mod server;
+mod shortcuts;
 mod sonar_db;
 mod tray;
 mod watchdog;
@@ -53,6 +55,8 @@ fn main() {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["watchdog", pid] => return watchdog::run(pid.parse().unwrap_or(0)),
         ["restore-pins"] => return watchdog::restore_pins(),
+        ["quit"] => return quit(false),
+        ["quit", "reset"] => return quit(true),
         _ => {}
     }
     console();
@@ -66,6 +70,32 @@ fn main() {
         eprintln!("error: {e}");
         std::process::exit(1);
     }
+}
+
+/// Quit the open-sonar that is running and wait until its exe can be replaced (used by the installer).
+/// With `reset` every app first goes back to the device it had before open-sonar.
+fn quit(reset: bool) {
+    use std::io::{Read, Write};
+    use std::time::Duration;
+    let port = config::Config::load().unwrap_or_default().port;
+    let post = |path: &str| {
+        let Ok(mut c) = std::net::TcpStream::connect(("127.0.0.1", port)) else { return false };
+        let _ = c.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = write!(c, "POST /api/v1/{path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        c.read(&mut [0; 64]).is_ok_and(|n| n > 0)
+    };
+    if reset && post("reset-routing") {
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    post("quit");
+    for _ in 0..100 {
+        if audio::process_pids("open-sonar.exe").iter().all(|pid| *pid == std::process::id()) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    log!("quit: open-sonar is still running after 10 s");
+    std::process::exit(1);
 }
 
 fn serve() {
@@ -98,12 +128,17 @@ fn serve() {
     let (tx, rx) = std::sync::mpsc::channel();
     let (st, tx2) = (state.clone(), tx.clone());
     spawn("engine", move || engine::run(st, first_run, rx, tx2));
+    if first_run {
+        tray::open_mixer(&url); // the port is open already; the page waits for the server
+    }
     let (st, tx2) = (state.clone(), tx.clone());
     spawn("headset", move || headset::run(st, tx2));
     let st = state.clone();
     spawn("gear", move || gear::run(st));
     let st = state.clone();
     spawn("gear keys", move || gear::run_keys(st));
+    let st = state.clone();
+    spawn("keys", move || keys::run(st));
     spawn("screen info", screen_info::run);
     let st = state.clone();
     spawn("screen", move || screen::run(st));
@@ -134,13 +169,14 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) {
 /// Channels with no profile chosen yet take the one Sonar has selected.
 pub fn import_profiles(cfg: &mut config::Config, mut list: Vec<profiles::Profile>) -> Vec<profiles::Profile> {
     if let Some((sonar, selected)) = sonar_db::import() {
-        list.retain(|p| p.source != "sonar");
+        list.retain(|p| p.source == "user");
         list.extend(sonar);
         for (ch, id) in selected {
             cfg.profile.entry(ch).or_insert(id);
         }
         cfg.save();
     }
+    profiles::add_built_in(&mut list);
     profiles::save(&list);
     list
 }

@@ -63,6 +63,8 @@ pub struct AppInfo {
     pub muted: bool,
     /// Volume inside its channel, set by the user (1.0 = follow the channel).
     pub app_volume: f32,
+    /// The user placed it or set its volume (filled in by the API).
+    pub remembered: bool,
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -124,6 +126,8 @@ struct Engine {
     pipes: HashMap<u32, crate::pipe::Pipe>,
     /// The processed-mic pipe (real mic -> mic profile -> CABLE Input), while something listens.
     mic_pipe: Option<crate::pipe::Pipe>,
+    /// pid -> parent, read again only when an app with sound is not in it yet.
+    parents: HashMap<u32, u32>,
     /// exe path -> display name (read once per exe).
     labels: HashMap<String, String>,
     /// Channels whose device was missing on the last pass (to log changes once).
@@ -188,7 +192,7 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
     let events: IMMNotificationClient = DeviceEvents(tx.clone()).into();
     let _ = unsafe { e.RegisterEndpointNotificationCallback(&events) };
     let policy = Policy::new().ok();
-    let mut eng = Engine { state, tx, master: None, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, first_pass: true, monitor_level: Default::default() };
+    let mut eng = Engine { state, tx, master: None, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, first_pass: true, monitor_level: Default::default() };
     match crate::policy::Defaults::new() {
         Ok(d) => eng.defaults = Some(d),
         Err(e) => log!("engine: PolicyConfig (Windows default devices) unavailable: {e}"),
@@ -218,7 +222,7 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
 }
 
 /// "Headphones (7- Arctis Nova 7)" without the number Windows adds per USB port.
-fn unnumbered(name: &str) -> String {
+pub fn unnumbered(name: &str) -> String {
     if let Some((kind, rest)) = name.split_once(" (") {
         let model = rest.trim_start_matches(|c: char| c.is_ascii_digit());
         if let (true, Some(model)) = (model.len() < rest.len(), model.strip_prefix("- ")) {
@@ -348,7 +352,7 @@ impl Engine {
             let st = crate::lock(&self.state);
             (st.headset.clone(), channel_eqs(&cfg, &st.profiles))
         };
-        let eq_on = |ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), profiles.contains_key(ch), c, &out_names);
+        let eq_on = |ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), profiles.contains_key(ch) || c.spatial || c.boost > 0.0, c, &out_names);
         // Mic processing: EQ on, VB-Cable present, a mic profile chosen, and the mic channel set to
         // a real mic (Sonar's own mic device already has Sonar's processing).
         let cable_in = outputs.iter().find(|d| d.name.starts_with(CABLE_IN)).map(|d| d.id.clone());
@@ -423,13 +427,16 @@ impl Engine {
         if let Some(sink) = &sink {
             let on_sink: Vec<&Session> = render.iter().filter(|s| &s.device_id == sink).collect();
             let pids: HashSet<u32> = on_sink.iter().map(|s| s.pid).collect();
-            let parents = audio::parents();
+            if render.iter().any(|s| !self.parents.contains_key(&s.pid)) {
+                self.parents = audio::parents();
+            }
+            let parents = &self.parents;
             let streams: Vec<(u32, &str, bool)> = render.iter().map(|s| (s.pid, s.device_id.as_str(), s.active)).collect();
             // An actual device instead of "Windows default", so a pipe moves when the default does.
             let default_out = audio::default_id(&self.e, eRender).filter(|d| d != sink);
             for s in on_sink {
                 // A child of another captured process is already in that capture (process tree).
-                if ancestors(s.pid, &parents).any(|p| pids.contains(&p)) {
+                if ancestors(s.pid, parents).any(|p| pids.contains(&p)) {
                     continue;
                 }
                 let exe = s.exe.to_lowercase();
@@ -444,7 +451,7 @@ impl Engine {
                     (None, None) => None,
                 };
                 if let Some((dev, ch)) = target {
-                    if needs_pipe(s.pid, sink, ch.is_some(), &streams, &parents) {
+                    if needs_pipe(s.pid, sink, ch.is_some(), &streams, parents) {
                         want.insert(s.pid, (dev.or_else(|| default_out.clone()), ch));
                     }
                 }
@@ -457,8 +464,16 @@ impl Engine {
         let mut eq_apps = Vec::new();
         for (pid, (dev, ch)) in want {
             // Changes when the channel, its profile or the profile's settings change.
-            let key = ch.as_ref().and_then(|c| profiles.get(c)).map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
-            let eq = || ch.as_ref().and_then(|c| profiles.get(c)).map_or_else(crate::profiles::flat, |p| p.build());
+            let c = ch.as_ref().and_then(|c| cfg.channels.get(c)).cloned().unwrap_or_default();
+            let key = ch.as_ref().map(|name| {
+                let p = profiles.get(name).map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
+                format!("{p}|{}|{}", c.boost, if c.spatial { c.width as i32 } else { -1 })
+            }).unwrap_or_default();
+            let eq = || {
+                let eq = ch.as_ref().and_then(|c| profiles.get(c)).map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost);
+                // 7.1 is mixed for headphones already.
+                if c.spatial && !surround(&ch) { eq.with_spatial(c.width as f32 / 100.0, crate::loopback::RATE as f32) } else { eq }
+            };
             match self.pipes.get_mut(&pid) {
                 Some(p) if p.key != key => p.set_eq(eq(), key.clone()),
                 Some(_) => {}
@@ -575,7 +590,10 @@ impl Engine {
         for (exe, ch) in new_rules {
             // Unless the user took it out of its channel during this pass.
             if !st.config.unrouted.contains(&exe) {
-                st.config.rules.entry(exe).or_insert(ch);
+                if let std::collections::btree_map::Entry::Vacant(v) = st.config.rules.entry(exe.clone()) {
+                    v.insert(ch);
+                    st.config.auto_rules.get_or_insert_default().insert(exe);
+                }
             }
         }
         if let (true, Some(m)) = (cfg.enabled, &self.mic) {
@@ -664,7 +682,7 @@ impl Engine {
                 None => {
                     let volume = ep.GetMasterVolumeLevelScalar().unwrap_or(1.0);
                     let muted = ep.GetMute().map(|b| b.as_bool()).unwrap_or(false);
-                    self.mic = Some(Channel { volume, muted, device: mic.device.clone(), fallback: None });
+                    self.mic = Some(Channel { volume, muted, device: mic.device.clone(), fallback: None, ..Default::default() });
                 }
                 Some(last) if last.volume != mic.volume || last.muted != mic.muted || last.device != mic.device => {
                     let _ = ep.SetMasterVolumeLevelScalar(mic.volume, std::ptr::null());
@@ -963,6 +981,7 @@ fn apps(render: &[Session], cfg: &Config, names: &HashMap<String, String>, label
             volume: s.volume,
             muted: s.muted,
             app_volume: cfg.app_volume.get(&key).copied().unwrap_or(1.0),
+            remembered: false,
         });
         // Leftover sessions on other devices are listed too: show the one that is playing.
         if s.active && !app.playing {
@@ -980,6 +999,7 @@ fn apps(render: &[Session], cfg: &Config, names: &HashMap<String, String>, label
             volume: 0.0,
             muted: false,
             app_volume: cfg.app_volume.get(exe).copied().unwrap_or(1.0),
+            remembered: false,
         });
     }
     by_exe.into_values().collect()
