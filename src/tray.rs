@@ -340,7 +340,7 @@ fn disabled_in_task_manager(data: &[u8]) -> bool {
     data.first().is_some_and(|b| b & 1 == 1)
 }
 
-fn set_autostart(on: bool) {
+pub fn set_autostart(on: bool) {
     unsafe {
         if on {
             let exe = std::env::current_exe().unwrap_or_default();

@@ -52,7 +52,8 @@
   .brand span { color: var(--acc); }
   .pill { display: inline-flex; align-items: center; gap: 8px; padding: 5px 11px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--dim); font-size: 13px; }
   .pill b { color: var(--fg); font-weight: 600; }
-  .pill:empty { display: none; }
+  #gearPills { display: contents; } .pill svg.i { width: 16px; height: 16px; } .pill b.low { color: var(--amber); }
+  .pill.off { opacity: .55; }
   .switch.on { background: #1d3b2a; border-color: #2f7a4f; color: #7ff0b0; }
   .switch.off { background: #3a2a12; border-color: #7a5a1f; color: #ffd27a; }
   .banner { padding: 9px 12px; border-radius: 8px; background: #2a2412; color: #f5d37a; margin-bottom: 10px; font-size: 13px; }
@@ -60,7 +61,18 @@
   .banner.err { background: #2a1414; color: var(--red); }
   #msg { position: fixed; z-index: 20; left: 50%; bottom: 18px; transform: translateX(-50%); margin: 0; max-width: 90vw; border: 1px solid var(--redfill); }
   #msg:empty { display: none; }
-  .opt label.big { color: var(--fg); font-weight: 600; }
+  /* settings: a title, one line that explains it, and the switch */
+  .sets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+  .sets section { padding: 6px 20px 8px; border: 1.5px solid var(--line); border-radius: 16px; background: var(--panel); } .sets h3 { margin: 14px 0 4px; font-size: 16px; }
+  .set { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 13px 0; }
+  .set + .set { border-top: 1px solid var(--line); } .set.sub { padding: 0 0 13px; border: 0; justify-content: flex-start; gap: 10px; color: var(--dim); font-size: 13px; }
+  .set > span:first-child { min-width: 0; } .set b { display: block; font-weight: 600; } .set small { display: block; margin-top: 2px; color: var(--dim); font-size: 12.5px; } .set small:empty { display: none; }
+  .set > :last-child:not(span) { flex: none; } .set a { color: var(--acc); }
+  input.tg { appearance: none; -webkit-appearance: none; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 99px; background: #343a45; cursor: pointer; transition: background .15s; }
+  input.tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  input.tg:checked { background: var(--accfill); } input.tg:checked::after { transform: translateX(18px); } input.tg:disabled { opacity: .4; }
+  .sets #hkGrid input { width: 150px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--fg); font: inherit; text-align: center; } .sets #hkGrid input.bad { border-color: var(--red); }
+  .sets #hkGrid .set { padding: 7px 0; border: 0; } .sets #hkGrid .set b { font-weight: 400; }
   .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--dim); font-size: 13px; margin: 6px 0 12px; }
   .bar .label { text-transform: uppercase; letter-spacing: .08em; font-size: 11px; color: var(--faint); margin-right: 2px; }
   .bar button { padding: 3px 9px; font-size: 13px; }
@@ -150,12 +162,8 @@
   h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--faint); margin: 26px 0 10px; font-weight: 600; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
   input[type=range] { accent-color: var(--acc); vertical-align: middle; }
-  .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
   .opt { padding: 12px 14px; color: var(--dim); font-size: 13px; display: flex; flex-direction: column; gap: 8px; }
   .opt b { color: var(--fg); font-weight: 600; }
-  .hkgrid { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; align-items: center; }
-  .hkgrid input { font: inherit; color: var(--fg); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; width: 150px; }
-  .hkgrid input.bad { border-color: var(--red); }
   .hsgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
   .hsgrid section { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); }
   .hsgrid h4 { margin: 0; color: var(--fg); font-size: 14px; } .hsgrid select { background: var(--panel); } .hsgrid section .vu { height: 8px; margin: 0; border-radius: 4px; }
@@ -197,6 +205,7 @@
   .tabs button { border-radius: 0; margin-left: -1px; }
   .tabs button:first-child { border-radius: 7px 0 0 7px; margin-left: 0; }
   .tabs button:last-child { border-radius: 0 7px 7px 0; }
+  .setOnly [hidden] { display: none !important; }
   body:not(.mixPage) .mixOnly, body:not(.gearPage) .gearOnly, body:not(.setPage) .setOnly { display: none; }
 
   /* ---- gear ---- */
@@ -292,7 +301,7 @@
   @media (max-width: 1250px) { .mix { grid-template-columns: minmax(0, 1fr) 400px; } .chrow { grid-template-columns: 150px minmax(110px, 1fr) 40px 38px; } .chrow .chips { grid-column: 1 / -1; } .chrow .chips:empty { display: none; } .chrow.none { grid-template-columns: 150px minmax(0, 1fr); } .chrow.none .chips { grid-column: auto; } }
   @media (max-width: 980px) { .mix { grid-template-columns: minmax(0, 1fr); } .side { position: static; } }
   @media (max-width: 560px) { .chrow { grid-template-columns: minmax(0, 1fr) 40px 38px; } .chrow .stack { grid-column: 1 / -1; order: 1; } .chrow .chips { order: 2; } }
-  @media (max-width: 1100px) { .grid2 { grid-template-columns: 1fr; } }
+  @media (max-width: 980px) { .sets { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 820px) { .gcard { grid-template-columns: minmax(0, 1fr); } .sw { grid-template-columns: repeat(8, 1fr); } header { flex-wrap: wrap; }
     /* the rail's titles become one row of buttons, with the open section under them */
     .rail { flex-direction: row; flex-wrap: wrap; gap: 4px; border: 0; border-radius: 0; overflow: visible; } .rail section { display: contents; }
@@ -305,7 +314,7 @@
   <header>
     <div class="brand">open<span>-</span>sonar</div>
     <nav class="tabs" style="margin-right:auto"><button data-page="">Mixer</button><button data-page="gear">My gear</button><button data-page="settings">Settings</button></nav>
-    <span class="pill" id="headset"></span>
+    <span id="gearPills"></span>
     <button id="enabled" class="switch mixOnly"></button>
   </header>
   <div id="down"></div>
@@ -346,30 +355,30 @@
   </div>
 
   <div class="setOnly">
-  <div class="grid2">
-    <div class="panel opt"><b>Sound</b>
-      <label title="Runs the sound you picked on each channel. Apps play into Steam Streaming Speakers and open-sonar replays them. An app joins the next time it starts playing."><input type="checkbox" id="eq"> Use the sounds picked in the mixer (EQ)</label>
-      <label title="While someone talks in the Chat channel"><input type="checkbox" id="duckOn"> Lower Media while someone talks in Chat</label>
-      <div class="row" style="margin:0;padding-left:22px"><input type="range" id="duckDb" min="3" max="30" step="1" style="width:110px" aria-label="How much lower"> <span id="duckDbOut"></span>
-        <label><input type="checkbox" id="duckGame"> Game too</label> <span class="note" id="duckNow"></span></div>
-      <label title="Game apps on the EQ get 7.1 mixed for headphones"><input type="checkbox" id="surroundOn"> Virtual 7.1 for Game</label>
-      <span class="note" id="surroundNote"></span>
-    </div>
-    <div class="panel opt"><b>Windows</b>
-      <div>New apps go to <select id="default" class="chan"></select></div>
-      <label title="Default output = Game's device, communications = Chat's, input = Mic's (CABLE Output while mic processing is on). Only while open-sonar is on."><input type="checkbox" id="manageDefaults"> Keep Windows' default devices on the channels</label>
-      <span class="note" id="winDefaults"></span>
-      <label title="Battery low, headset turned off/on, a device going missing and coming back. Hotkeys play a short sound instead."><input type="checkbox" id="notifications"> Tray notifications</label>
-    </div>
-    <div class="panel opt" id="hkPanel"><b>Hotkeys</b>
-      <label><input type="checkbox" id="hkOn"> Global hotkeys (work in games too)</label>
-      <div class="hkgrid" id="hkGrid"></div>
-      <span class="note">Click a field and press a combination like Ctrl+Alt+M (Ctrl, Alt, Shift, Win + a letter, digit, F1-F24, Up, Down, PgUp, PgDn, Home, End). Empty = off.</span>
-    </div>
-    <div class="panel opt"><b>Something wrong?</b>
-      <div><button id="doctorBtn">Check everything</button> <span class="note">Only looks, changes nothing.</span></div>
-      <div><button id="reset">Reset routing</button> <span class="note">Puts every app back where it was and pauses open-sonar.</span></div>
-    </div>
+  <div class="sets">
+    <section><h3>Sound</h3>
+      <label class="set"><span><b>Sound presets (EQ)</b><small>Plays each channel with the sound you picked in the mixer. Apps join the next time they start playing.</small></span><input type="checkbox" class="tg" id="eq"></label>
+      <label class="set"><span><b>Quieter music while people talk</b><small>Lowers Media while someone talks in Chat. <span id="duckNow"></span></small></span><input type="checkbox" class="tg" id="duckOn"></label>
+      <div class="set sub" id="duckMore">By <input type="range" id="duckDb" min="3" max="30" step="1" style="width:130px" aria-label="How much quieter"> <span id="duckDbOut"></span>
+        <label><input type="checkbox" id="duckGame"> Game too</label></div>
+      <label class="set"><span><b>Surround sound for games</b><small>Virtual 7.1 for headphones. Needs the sound presets on. <span id="surroundNote"></span></small></span><input type="checkbox" class="tg" id="surroundOn"></label>
+    </section>
+    <section><h3>Apps and devices</h3>
+      <div class="set"><span><b>New apps go to</b><small>Where an app lands the first time it plays something.</small></span><select id="default" class="chan" aria-label="New apps go to"></select></div>
+      <label class="set"><span><b>Set Windows' devices too</b><small>System sounds follow Game, calls follow Chat, and the mic follows Mic.</small><small id="winDefaults"></small></span><input type="checkbox" class="tg" id="manageDefaults"></label>
+      <label class="set"><span><b>Show the profile's name on the keyboard</b><small>For two seconds when the profile changes, on keyboards with a screen.</small></span><input type="checkbox" class="tg" id="showProfileName"></label>
+    </section>
+    <section id="hkPanel"><h3>Hotkeys</h3>
+      <label class="set"><span><b>Use hotkeys</b><small>They work in games too. Click a field and press the keys you want; clear it to turn that one off.</small></span><input type="checkbox" class="tg" id="hkOn"></label>
+      <div id="hkGrid"></div>
+    </section>
+    <section><h3>open-sonar</h3>
+      <label class="set"><span><b>Start with Windows</b><small>Runs quietly next to the clock.</small></span><input type="checkbox" class="tg" id="autostart"></label>
+      <label class="set"><span><b>Notifications</b><small>Low battery, headset on or off, a device that went missing.</small></span><input type="checkbox" class="tg" id="notifications"></label>
+      <div class="set"><span><b>Something wrong?</b><small>Checks everything and says what to do. It changes nothing.</small></span><button id="doctorBtn">Check everything</button></div>
+      <div class="set"><span><b>Undo everything</b><small>Every app goes back to the device it used before, and open-sonar is paused.</small></span><button id="reset">Reset routing</button></div>
+      <div class="set"><span><b>Version <span id="version"></span></b><small><a href="https://github.com/aamarnath1/open-sonar" target="_blank" rel="noreferrer">Source and new versions</a> · <a href="https://github.com/aamarnath1/open-sonar/issues/new/choose" target="_blank" rel="noreferrer">Report a device or a bug</a></small></span></div>
+    </section>
   </div>
   <div class="panel" id="doctor" hidden></div>
   <details><summary><h2>Try it <span class="note" id="tryCount"></span></h2></summary>
@@ -516,6 +525,8 @@ const ICONS = {
   sound: svg('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>'),
   soundOff: svg('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>'),
   none: svg('<circle cx="12" cy="12" r="8"/><path d="M8.500 12h7"/>'),
+  keyboard: svg('<rect x="2.500" y="6" width="19" height="12" rx="2.500"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>'),
+  headset: svg('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.500" height="6" rx="1.500"/><rect x="16.500" y="14" width="4.500" height="6" rx="1.500"/>'),
 };
 const NONE = { id: "none", label: "No channel" }; // apps open-sonar leaves alone
 let picked = CHANS.concat("mic", "none").includes(localStorage.mixerPick) ? localStorage.mixerPick : "game";
@@ -568,7 +579,7 @@ function details(c, k, { out, mic, none, who }) {
   const p = k.panel = document.createElement("div"), q = s => p.querySelector(s);
   p.innerHTML = who("div") + (none ? `<span class="note">open-sonar leaves these apps alone. Drag one to a channel, or choose it here.</span>` : `
     <h4>${mic ? "Listens to" : "Plays on"}</h4><div class="devs"></div><span class="miss"></span>
-    <h4>${mic ? "Voice sound" : "Sound"}</h4><div class="line"><select class="profSel" aria-label="Sound for ${esc(c.label)}"></select><button class="editEq">Adjust</button></div>
+    <h4>${mic ? "Voice sound" : "Sound"}</h4><div class="line"><select class="profSel" aria-label="Sound for ${esc(c.label)}"></select><button class="editEq">Edit EQ</button></div>
     <div class="eqslot"></div><span class="note eqOff">Sounds are turned off. <button>Turn on</button></span>
     ${mic ? `<h4>How you sound</h4><div class="line"><button class="micTest" title="Shows your mic next to what apps hear">Test mic</button>
       <label title="Plays your mic the way others hear it, on the Chat channel's device"><input type="checkbox" class="monOn"> Hear myself</label><input type="range" class="monLevel" min="0" max="100" style="width:90px" aria-label="How loud you hear yourself"></div>
@@ -591,11 +602,14 @@ function details(c, k, { out, mic, none, who }) {
   const devKey = () => { const ch = S.channels.find(x => x.id === c.id); return ch.activeDevice || "default"; };
   const pinned = () => S.channels.find(x => x.id === c.id).deviceProfiles[devKey()];
   guard(k.pin).onchange = () => act("PUT", `/api/v1/channels/${c.id}/device-profile`, { device: devKey(), profile: k.pin.checked ? k.profSel.value : null });
-  guard(k.profSel).onchange = async () => {
-    // A profile remembered for the current device is changed in place; otherwise the channel's own.
-    if (pinned()) await act("PUT", `/api/v1/channels/${c.id}/device-profile`, { device: devKey(), profile: k.profSel.value });
-    else await act("PUT", `/api/v1/profiles/${c.id}/selected`, { id: k.profSel.value });
+  // A profile remembered for the current device is changed in place; otherwise the channel's own.
+  k.choose = async id => {
+    if (pinned()) await act("PUT", `/api/v1/channels/${c.id}/device-profile`, { device: devKey(), profile: id });
+    else await act("PUT", `/api/v1/profiles/${c.id}/selected`, { id });
     await poll();
+  };
+  guard(k.profSel).onchange = async () => {
+    await k.choose(k.profSel.value);
     if (editing === c.id) openEditor(c.id);
   };
   k.edit.onclick = () => editing === c.id ? closeEditor() : openEditor(c.id);
@@ -632,7 +646,7 @@ function renderChannels() {
     setOptions(k.fb, (c.fallback && !devs.some(d => d.id === c.fallback) ? `<option value="${esc(c.fallback)}">(also missing)</option>` : "") + deviceOptions(devs, c.fallback), c.fallback);
     const list = P[c.id] || [];
     k.profSel.disabled = !list.length; k.edit.disabled = !c.profile;
-    setText(k.edit, editing === c.id ? "Done" : "Adjust");
+    setText(k.edit, editing === c.id ? "Done" : "Edit EQ");
     k.eqOff.hidden = S.eq.enabled;
     k.pin.disabled = !c.profile;
     if (free(k.pin)) k.pin.checked = !!c.deviceProfiles[c.activeDevice || "default"];
@@ -798,8 +812,13 @@ function renderTop() {
   setHTML($("banners"), b);
 
   const h = S.headset;
-  $("headset").innerHTML = !h ? "" : !h.connected ? "Arctis Nova 7 <b>off</b>" :
-    `Nova 7 <b>${h.battery}%</b>${h.charging ? " ⚡" : ""}${h.game === 100 && h.chat === 100 ? "" : ` · ChatMix <b>${h.game}</b> / <b>${h.chat}</b>`}${h.micMuted ? ` · <b style="color:var(--red)">mic muted</b>` : ""}`;
+  // One pill per device: battery, and what is special about it now. A click opens it in My gear.
+  const pill = (name, icon, title, off, rest) => `<button class="pill${off ? " off" : ""}" data-gear="${esc(name)}" title="${esc(title)}">${icon}${rest}</button>`;
+  const power = (b, charging) => b === null || b === undefined ? "" : `<b class="${b <= 20 && !charging ? "low" : ""}">${b}%</b>${charging ? " ⚡" : ""}`;
+  setHTML($("gearPills"), (S.keyboards || []).map(k => pill(k.name, ICONS.keyboard, `${k.name}${k.link ? "" : ": off or asleep"}${k.profile ? `. Profile: ${k.profile}` : ""}`, !k.link,
+      `${esc(k.name.replace(/ (Wireless|Gen \d|20\d\d)/g, ""))} ${k.link ? power(k.battery, k.charging) : "off"}${k.link && k.profile ? ` <span>${esc(k.profile)}</span>` : ""}`)).join("") +
+    (!h ? "" : pill("headset", ICONS.headset, "Arctis Nova 7", !h.connected, `Nova 7 ${!h.connected ? "off" : power(h.battery, h.charging) +
+      (h.game === 100 && h.chat === 100 ? "" : ` · ChatMix <b>${h.game}</b> / <b>${h.chat}</b>`) + (h.micMuted ? ` · <b style="color:var(--red)">mic muted</b>` : "")}`)));
   const mic = S.channels.find(c => c.id === "mic"), own = S.inputs.find(d => !d.internal && /Arctis Nova 7/i.test(d.name));
   const used = own && mic.activeDevice === own.id;
   setText($("hsMic"), !h || !h.connected ? "Headset is off" : h.micMuted ? "Muted with the button on the headset" : used ? "On. Talk to see the level:" : "On");
@@ -821,13 +840,17 @@ function renderTop() {
 
   if (free($("mirrorMute"))) $("mirrorMute").checked = !!S.mirrorHeadsetMute;
   if (free($("manageDefaults"))) $("manageDefaults").checked = !!S.manageDefaults;
+  if (free($("showProfileName"))) $("showProfileName").checked = !!S.showProfileName;
+  if (free($("autostart"))) $("autostart").checked = !!S.autostart;
+  setText($("version"), S.version || "");
+  $("hkGrid").hidden = !(S.hotkeys && S.hotkeys.enabled); $("duckMore").hidden = !(S.ducking && S.ducking.enabled);
   if (free($("notifications"))) $("notifications").checked = !!S.notifications;
   if (S.ducking) {
     if (free($("duckOn"))) $("duckOn").checked = S.ducking.enabled;
     if (free($("duckGame"))) $("duckGame").checked = S.ducking.game;
     setRange($("duckDb"), Math.round(S.ducking.amountDb));
     setText($("duckDbOut"), `−${Math.round(S.ducking.amountDb)} dB`);
-    setText($("duckNow"), S.ducking.active ? "ducking now" : "");
+    setText($("duckNow"), S.ducking.active ? "Lower right now." : "");
   }
   if (S.surround) {
     if (free($("surroundOn"))) $("surroundOn").checked = S.surround.enabled;
@@ -846,7 +869,7 @@ function renderTop() {
     }
   }
   const wd = S.windowsDefaults || {}, dn = (list, id) => { const d = list.find(x => x.id === id); return d ? shortName(d.name) : id ? "?" : "none"; };
-  setText($("winDefaults"), `Windows defaults now: output ${dn(S.outputs, wd.output)} · calls ${dn(S.outputs, wd.communications)} · input ${dn(S.inputs, wd.input)}`);
+  setText($("winDefaults"), `Now: output ${dn(S.outputs, wd.output)} · calls ${dn(S.outputs, wd.communications)} · input ${dn(S.inputs, wd.input)}`);
   setOptions($("default"), `<option value="">stay where they are</option>` + CHANS.map(c => `<option value="${c}">${cap(c)}</option>`).join(""), S.defaultChannel);
 }
 function render() { renderTop(); renderChannels(); renderApps(); renderTry(); }
@@ -1064,6 +1087,12 @@ function showPage() {
 }
 document.querySelectorAll("[data-page]").forEach(b => b.onclick = () => { location.hash = b.dataset.page; });
 addEventListener("hashchange", showPage);
+$("gearPills").onclick = e => {
+  const b = e.target.closest("[data-gear]"); if (!b) return;
+  const name = b.dataset.gear;
+  gearPick = name !== "headset" ? name : (((gearData || {}).devices || []).find(d => d.kind === "headset") || {}).name || "headset";
+  location.hash = "gear"; if (gearData) renderGear();
+};
 
 async function loadGear() {
   const mine = gearBusy;
@@ -1092,7 +1121,7 @@ function gearCard(d) {
   g.el.innerHTML = `<div class="profiles"><h3>Profiles<span class="note">Each has its own colors, actuation and screen. Add apps to one and the keyboard switches to it while they are in front.</span></h3>
       <div class="cards" data-p="cards"></div>
       <div class="line"><span data-p="when"></span><span data-p="apps" style="display:contents"></span><select data-p="link" aria-label="Use this profile with an app"></select><span class="gap"></span>
-        <button data-p="rename">Rename</button><button data-p="delete">Delete</button><button data-p="import" title="Adds the configurations SteelSeries GG has for this keyboard, with their actuation. Colors are not included.">Import from GG</button></div>
+        <button data-p="rename" title="Give it any name you like. It shows on the keyboard's screen when the profile changes.">✎ Rename</button><button data-p="delete">Delete</button><button data-p="import" title="Adds the configurations SteelSeries GG has for this keyboard, with their actuation. Colors are not included.">Import from GG</button></div>
       <span class="note" data-p="note"></span></div>
     <div class="rail">
       <section data-for="light"><h3><button data-mode="light">Color</button></h3><div class="body">
@@ -1299,7 +1328,7 @@ function gearCard(d) {
     const name = await ask("New profile", { text: `Starts as a copy of "${now().activeProfile}". Then give it its own colors, actuation and screen.`, value: "", ok: "Create" });
     if (name && await gearPut(d.name, "profiles", { name, from: now().activeProfile }, "POST") && !gearData.ggRunning) change({ active: true }, "PUT", name);
   };
-  p("rename").onclick = async () => { const old = now().activeProfile, name = await ask("Rename profile", { value: old, ok: "Rename" }); if (name && name !== old) change({ name }, "PUT", old); };
+  p("rename").onclick = async () => { const old = now().activeProfile, name = await ask("Name this profile", { text: S && S.showProfileName && now().screen ? "It shows on the keyboard's screen for a moment when you change to it." : "", value: old, ok: "Save" }); if (name && name !== old) change({ name }, "PUT", old); };
   p("delete").onclick = async () => { const name = now().activeProfile; if (await ask(`Delete "${name}"?`, { text: "Its colors, actuation, screen and apps go with it.", ok: "Delete" })) change(undefined, "DELETE", name); };
   const apps = () => now().profiles.find(x => x.name === now().activeProfile).apps;
   p("link").onchange = async e => {
@@ -1384,7 +1413,7 @@ function renderScreen(g, d, off) {
 
 function renderGear() {
   const { devices, ggRunning } = gearData;
-  const d = devices.find(d => d.name === gearPick) || devices.find(d => d.lightKeys.length) || devices[0];
+  const d = devices.find(d => d.name === gearPick || (gearPick === "headset" && d.kind === "headset")) || devices.find(d => d.lightKeys.length) || devices[0];
   const list = $("gearList");
   const about = d => {
     const bits = [];
@@ -1483,7 +1512,7 @@ document.querySelectorAll("[data-hs]").forEach(el => {
 // Hotkeys: one row per action; a change is sent when the field loses focus or Enter is pressed.
 const HOTKEYS = [["micMute", "Mute / unmute mic"], ["gameUp", "Game volume up"], ["gameDown", "Game volume down"],
   ["mediaUp", "Media volume up"], ["mediaDown", "Media volume down"], ["cycleOutput", "Game + Media: next output"]];
-$("hkGrid").innerHTML = HOTKEYS.map(([a, l]) => `<span>${l}</span><input id="hk-${a}" spellcheck="false">`).join("");
+$("hkGrid").innerHTML = HOTKEYS.map(([a, l]) => `<label class="set"><span><b>${l}</b></span><input id="hk-${a}" spellcheck="false" placeholder="off"></label>`).join("");
 for (const [action] of HOTKEYS) {
   const inp = guard($("hk-" + action));
   inp.onchange = () => act("PUT", "/api/v1/hotkeys", { keys: { [action]: inp.value.trim() || null } });
@@ -1513,6 +1542,8 @@ $("hsEqWrite").onclick = () => {
   act("PUT", "/api/v1/headset/eq", { channel, profile });
 };
 $("hsEqFlat").onclick = () => act("PUT", "/api/v1/headset/eq", { flat: true });
+guard($("showProfileName")).onchange = () => act("PUT", "/api/v1/show-profile-name", { enabled: $("showProfileName").checked });
+guard($("autostart")).onchange = () => act("PUT", "/api/v1/autostart", { enabled: $("autostart").checked });
 guard($("notifications")).onchange = () => act("PUT", "/api/v1/notifications", { enabled: $("notifications").checked });
 guard($("manageDefaults")).onchange = () => act("PUT", "/api/v1/manage-defaults", { enabled: $("manageDefaults").checked });
 guard($("mirrorMute")).onchange = () => act("PUT", "/api/v1/mirror-headset-mute", { enabled: $("mirrorMute").checked });
@@ -1548,9 +1579,9 @@ $("reset").onclick = async () => {
   await act("POST", "/api/v1/reset-routing"); setTimeout(poll, 500);
 };
 
-// ---- EQ editor for one channel's selected profile (presets / Sonar's profiles: copy first) ----
+// ---- EQ editor for one channel's selected profile ----
 let editing = null, editingId = null; // channel, and the profile the editor shows
-function closeEditor() { if (editing) setText(cards[editing].edit, "Adjust"); editing = editingId = null; $("eqEditor").innerHTML = ""; }
+function closeEditor() { if (editing) setText(cards[editing].edit, "Edit EQ"); editing = editingId = null; $("eqEditor").innerHTML = ""; }
 async function openEditor(ch) {
   const moved = editing !== ch, c = S.channels.find(x => x.id === ch);
   editing = ch; editingId = c && c.profile ? c.profile.id : null;
@@ -1564,58 +1595,68 @@ async function openEditor(ch) {
   $("eqEditor").innerHTML = `
     <div class="top">
       <b style="flex:1" title="${esc(p.name)}">${esc(p.name)}</b>
-      ${mine ? `<label><input type="checkbox" id="eqOn" ${p.enabled ? "checked" : ""}> on</label><button id="eqDel">Delete</button>`
-             : `<span class="hs">${p.preset ? "Preset" : "From Sonar"}</span><button id="eqCopy">Copy to change it</button>`}
+      ${mine ? `<label><input type="checkbox" id="eqOn" ${p.enabled ? "checked" : ""}> On</label><button id="eqFlat" title="All bands back to 0">Flat</button><button id="eqName">Rename</button><button id="eqDel">Delete</button>`
+             : `<span class="hs">Move any slider to make it yours</span>`}
     </div>
     <div class="bands">
-      <div>Gain<br><input type="range" min="-12" max="12" step="0.5" value="${p.gain}" data-gain ${mine ? "" : "disabled"}><br><span>${p.gain}</span></div>
-      ${p.eq.map((b, i) => `<div>${hz(b.frequency)}<br><input type="range" min="-12" max="12" step="0.5" value="${b.gain}" data-band="${i}" ${mine && b.enabled ? "" : "disabled"}><br><span>${b.gain}</span></div>`).join("")}
+      <div>Gain<br><input type="range" min="-12" max="12" step="0.5" value="${p.gain}" data-gain aria-label="Gain"><br><span>${p.gain}</span></div>
+      ${p.eq.map((b, i) => `<div>${hz(b.frequency)}<br><input type="range" min="-12" max="12" step="0.5" value="${b.gain}" data-band="${i}" aria-label="${hz(b.frequency)} Hz"><br><span>${b.gain}</span></div>`).join("")}
     </div>
-    <div class="row extras">${extras(p, mine)}</div>`;
+    <div class="row extras">${extras(p)}</div>`;
   if (moved) { $("eqEditor").scrollIntoView({ block: "nearest" }); }
+  // Ready-made sounds stay as they are: the first change makes a copy, and goes to that.
+  let copying = null;
+  const own = () => mine ? Promise.resolve(p.id) : copying ||= (async () => {
+    const names = (P[ch] || []).map(x => x.name), base = `${p.name.replace(/ \(mine( \d+)?\)$/, "")} (mine`;
+    let name = base + ")"; for (let i = 2; names.includes(name); i++) name = `${base} ${i})`;
+    const copy = await api("POST", `/api/v1/profiles/${ch}`, { from: p.id, name });
+    if (!copy) { copying = null; return null; }
+    P[ch] = [...(P[ch] || []), { id: copy.id, name: copy.name, preset: false, source: "user" }];
+    if (editing === ch && editingId === p.id) editingId = copy.id; // keeps the sliders under the mouse while the channel changes to it
+    await cards[ch].choose(copy.id);
+    return copy.id;
+  })();
+  const put = async body => { const id = await own(); if (id) await api("PUT", `/api/v1/profiles/${ch}/${encodeURIComponent(id)}`, body); return id; };
+  // Let go of a slider: now show it as the user's own, with its buttons.
+  const settle = async body => { const id = await put(body); if (!mine && id && editing === ch && editingId === id) openEditor(ch); };
   // Extras: each control sends just its own field.
   document.querySelectorAll("#eqEditor [data-x]").forEach(el => {
     const k = el.dataset.x, part = el.dataset.part;
     const value = () => el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? el.value : +el.value;
-    const send = throttled(() => api("PUT", `/api/v1/profiles/${ch}/${encodeURIComponent(p.id)}`, { [k]: part ? { [part]: value() } : value() }));
-    el.oninput = el.onchange = () => { const out = el.parentElement.querySelector("output"); if (out) out.textContent = el.dataset.fmt ? el.dataset.fmt.replace("#", el.value) : el.value; send(); };
+    const body = () => ({ [k]: part ? { [part]: value() } : value() });
+    const send = throttled(() => put(body()));
+    if (el.type === "range") el.oninput = () => { const out = el.parentElement.querySelector("output"); if (out) out.textContent = el.dataset.fmt.replace("#", el.value); send(); };
+    el.onchange = () => settle(body());
   });
-  const path = `/api/v1/profiles/${ch}/${encodeURIComponent(p.id)}`;
-  if (!mine) {
-    $("eqCopy").onclick = async () => {
-      const name = await ask("Name for your copy", { value: p.name + " (mine)", ok: "Copy" }); if (!name) return;
-      const copy = await api("POST", `/api/v1/profiles/${ch}`, { from: p.id, name });
-      if (!copy) return;
-      await act("PUT", `/api/v1/profiles/${ch}/selected`, { id: copy.id });
-      P[ch] = null; await poll(); openEditor(ch);
-    };
-    return;
-  }
-  $("eqOn").onchange = () => api("PUT", path, { enabled: $("eqOn").checked });
+  document.querySelectorAll("#eqEditor .bands input[type=range]").forEach(r => {
+    const body = () => r.dataset.gain !== undefined ? { gain: +r.value } : { eq: p.eq.map((b, i) => i === +r.dataset.band ? { gain: +r.value, enabled: true } : {}) };
+    const send = throttled(() => put(body()));
+    r.oninput = () => { r.parentElement.querySelector("span").textContent = r.value; send(); };
+    r.onchange = () => settle(body());
+  });
+  if (!mine) return;
+  const again = async () => { P[ch] = null; await poll(); openEditor(ch); };
+  $("eqOn").onchange = () => put({ enabled: $("eqOn").checked });
+  $("eqFlat").onclick = async () => { await put({ gain: 0, eq: p.eq.map(() => ({ gain: 0 })) }); openEditor(ch); };
+  $("eqName").onclick = async () => { const name = await ask("Rename this sound", { value: p.name, ok: "Rename" }); if (name && name !== p.name) { await put({ name }); again(); } };
   $("eqDel").onclick = async () => {
     if (!await ask(`Delete "${p.name}"?`, { ok: "Delete" })) return;
-    await api("DELETE", path);
+    await api("DELETE", `/api/v1/profiles/${ch}/${encodeURIComponent(p.id)}`);
     P[ch] = null; closeEditor(); poll();
   };
-  document.querySelectorAll("#eqEditor .bands input[type=range]").forEach(r => {
-    const body = () => r.dataset.gain !== undefined ? { gain: +r.value } : { eq: p.eq.map((b, i) => i === +r.dataset.band ? { gain: +r.value } : {}) };
-    const send = throttled(() => api("PUT", path, body()));
-    r.oninput = () => { r.parentElement.querySelector("span").textContent = r.value; send(); };
-  });
 }
 
 // Sonar's extra profile settings, where the profile has them.
-function extras(p, mine) {
-  const dis = mine ? "" : "disabled";
+function extras(p) {
   const slider = (k, label, min, max, step, val, part, fmt) =>
-    `<label>${label} <input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-x="${k}" ${part ? `data-part="${part}"` : ""} data-fmt="${fmt}" ${dis} style="width:90px;vertical-align:middle"> <output>${fmt.replace("#", val)}</output></label>`;
-  const toggle = (k, label, on) => `<label><input type="checkbox" data-x="${k}" data-part="enabled" ${on ? "checked" : ""} ${dis}> ${label}</label>`;
+    `<label>${label} <input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-x="${k}" ${part ? `data-part="${part}"` : ""} data-fmt="${fmt}" style="width:90px;vertical-align:middle"> <output>${fmt.replace("#", val)}</output></label>`;
+  const toggle = (k, label, on) => `<label><input type="checkbox" data-x="${k}" data-part="enabled" ${on ? "checked" : ""}> ${label}</label>`;
   let h = "";
   if ("bass" in p) h += slider("bass", "Bass", -6, 12, 0.5, p.bass, "", "# dB");
   if ("treble" in p) h += slider("treble", "Treble", -6, 12, 0.5, p.treble, "", "# dB");
   if ("voiceClarity" in p) h += slider("voiceClarity", "Voice clarity", 0, 12, 0.5, p.voiceClarity, "", "# dB");
   if (p.smartVolume) h += toggle("smartVolume", "Smart volume", p.smartVolume.enabled) +
-    `<select data-x="smartVolume" data-part="loudness" ${dis}>${["quiet", "balanced", "loud"].map(l => `<option ${l === p.smartVolume.loudness ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    `<select data-x="smartVolume" data-part="loudness">${["quiet", "balanced", "loud"].map(l => `<option ${l === p.smartVolume.loudness ? "selected" : ""}>${l}</option>`).join("")}</select>`;
   if (p.noiseCancelling) h += toggle("noiseCancelling", "Noise cancelling", p.noiseCancelling.enabled) + slider("noiseCancelling", "", 0, 1, 0.05, p.noiseCancelling.value, "value", "#");
   if (p.noiseReduction) h += toggle("noiseReduction", "Noise reduction", p.noiseReduction.enabled);
   if (p.impactNoiseReduction) h += toggle("impactNoiseReduction", "Click / bump reduction", p.impactNoiseReduction.enabled);

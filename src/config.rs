@@ -74,6 +74,8 @@ pub struct Config {
     pub eq: bool,
     /// Pressing the headset's mic-mute button mutes/unmutes the Mic channel too.
     pub mirror_headset_mute: bool,
+    /// Show a keyboard profile's name on the keyboard's screen for a moment when it changes.
+    pub show_profile_name: bool,
     /// Headset settings open-sonar has set (re-sent when the headset comes on).
     pub headset: HeadsetConfig,
     /// Keyboard name -> its profiles of colors and actuation, as set through open-sonar (see gear.rs).
@@ -633,6 +635,7 @@ impl Default for Config {
             profile: BTreeMap::new(),
             setups: BTreeMap::new(),
             eq: false,
+            show_profile_name: true,
             mirror_headset_mute: false,
             headset: HeadsetConfig::default(),
             gear: BTreeMap::new(),

@@ -42,15 +42,15 @@ Hotkeys, notifications, the channel for new apps and the checks are on the **Set
 
 ## EQ and sound profiles
 
-- Pick a **Sound** in a channel; **Adjust** opens its EQ. Presets and Sonar's profiles cannot be changed:
-  **Copy to change it** makes your own.
-- Sounds can be turned off for all channels: Settings › **Use the sounds picked in the mixer**. While they are on, the
+- Pick a **Sound** in a channel; **Edit EQ** opens its sliders. Move any of them: a ready-made sound stays as it is, and
+  your change becomes a sound of your own, "Music (mine)", which you can rename.
+- Sounds can be turned off for all channels: Settings › **Sound presets (EQ)**. While they are on, the
   apps play through open-sonar, which adds about 40-50 ms. Apps join the next time they start playing.
 - **Always use this sound on** (More options) remembers the sound for the device the channel is on now. Example:
   Media gets a "TV" sound on the TV and "Flat" on the headset, and it switches by itself.
 - **Virtual 7.1** (Settings) is for Game. In Windows: Sound settings › More sound settings ›
-  Playback › Steam Streaming Speakers › Configure › 7.1 Surround. Then tick "Virtual 7.1 for Game",
-  turn the sounds on and restart the game.
+  Playback › Steam Streaming Speakers › Configure › 7.1 Surround. Then turn on "Surround sound for games"
+  and the sound presets, and restart the game.
 
 ## Mic
 
@@ -60,7 +60,7 @@ Hotkeys, notifications, the channel for new apps and the checks are on the **Set
   whether processing is running, and why not if it isn't.
 - **Hear myself** plays your processed mic in the headset at the level you set.
 - **Headset mute button also mutes the Mic channel** (My gear › headset).
-- **Click / bump reduction**: turn it on in your mic profile (**Adjust**).
+- **Click / bump reduction**: turn it on in your mic profile (**Edit EQ**).
 
 ## Handy extras
 
@@ -118,6 +118,8 @@ SteelSeries GG is running.
     open-sonar. Every picture becomes pure black and white. **Brighter** lights more of it, **Dots for
     shades** suits photos.
   - To save the screen it moves by a pixel every minute and turns dark while you are away (10 minutes).
+- **✎ Rename** gives a profile any name. When the profile changes, by key, by app or on the page, the name shows on the
+  keyboard's screen for two seconds (Settings can turn that off). It is also at the top of the page, next to the battery.
 - **Import from GG** adds the configurations SteelSeries GG has for the keyboard, without their colors.
 - Quit SteelSeries GG to switch or change settings. Names and links can be edited any time.
 

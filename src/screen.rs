@@ -56,7 +56,7 @@ pub fn run(state: State) {
 fn watch(state: &State) {
     let start = Instant::now();
     let (mut last, mut gg, mut gg_checked) = (Instant::now(), true, None::<Instant>);
-    let mut popup = Popup::default();
+    let (mut popup, mut names) = (Popup::default(), Names::default());
     let mut failed: HashMap<String, Instant> = HashMap::new();
     let mut wave = vec![0u8; WAVE];
     let (mut audio, mut heard) = (None, Instant::now());
@@ -87,14 +87,18 @@ fn watch(state: &State) {
                 gear.iter()
                     .filter(|g| !gg && crate::gear::screen_id(g).is_some())
                     .map(|g| {
-                        let p = st.config.gear.get(&g.name).map(|c| c.in_use(&front));
+                        let c = st.config.gear.get(&g.name);
+                        let p = c.map(|c| c.in_use(&front));
                         let s = p.map(|p| p.screen.clone()).unwrap_or_default();
+                        if let Some(name) = names.look(&g.name, p.map_or("", |p| &p.name)).filter(|_| st.config.show_profile_name) {
+                            return (g, s, name_parts(name, c.and_then(|c| c.profiles.iter().position(|p| p.name == name).filter(|&i| i < 5 && c.profiles.len() > 1))), true);
+                        }
                         let parts = if s.mode == ScreenMode::Live { live(&s, &st, g, p.map_or("", |p| &p.name), &popup, &info, start.elapsed().as_secs()) } else { Vec::new() };
-                        (g, s, parts)
+                        (g, s, parts, false)
                     })
                     .collect()
             };
-            for (g, s, mut parts) in wanted {
+            for (g, s, mut parts, flash) in wanted {
                 if let Some(Part::Wave(bars)) = parts.first_mut() {
                     if heard.elapsed().as_millis() as u64 >= WAVE_MS - 20 {
                         heard = Instant::now();
@@ -105,6 +109,7 @@ fn watch(state: &State) {
                     pause = pause.min(WAVE_MS);
                 }
                 let frame = match s.mode {
+                    _ if flash => Some(draw(&parts, s.font, 0).0),
                     ScreenMode::Off => None,
                     _ if s.idle_mins > 0 && idle_secs() >= s.idle_mins as u32 * 60 => Some(vec![0; SCREEN_BYTES]),
                     ScreenMode::Picture => {
@@ -132,7 +137,8 @@ fn watch(state: &State) {
                     }
                     continue;
                 };
-                if panels.get(&g.name).is_some_and(|p| p.shown == frame) || failed.get(&g.name).is_some_and(|t| t.elapsed().as_secs() < 5) {
+                // The keyboard may draw its own notice when its profile changes: the name is sent again over it.
+                if (!flash && panels.get(&g.name).is_some_and(|p| p.shown == frame)) || failed.get(&g.name).is_some_and(|t| t.elapsed().as_secs() < 5) {
                     continue;
                 }
                 let link = panels.remove(&g.name).map(|p| p.link).or_else(|| crate::gear::open_screen(g));
@@ -179,6 +185,27 @@ impl Popup {
         let (name, percent, muted) = self.before.get(i)?;
         Some(if *muted { (format!("{name} muted"), 0) } else { (format!("{name} {percent}%"), *percent) })
     }
+}
+
+/// Each keyboard's profile, to show the name of a new one for two seconds.
+#[derive(Default)]
+struct Names(HashMap<String, (String, Option<Instant>)>);
+
+impl Names {
+    /// The profile's name while it is new. The one a keyboard starts with is not.
+    fn look<'a>(&mut self, keyboard: &str, profile: &'a str) -> Option<&'a str> {
+        let seen = self.0.entry(keyboard.to_string()).or_insert_with(|| (profile.to_string(), None));
+        if seen.0 != profile {
+            *seen = (profile.to_string(), Some(Instant::now()));
+        }
+        seen.1.is_some_and(|t| t.elapsed().as_millis() < 2000).then_some(profile)
+    }
+}
+
+/// A profile's name, large, under a small title; `slot` = its number on the keyboard (0 = C1).
+fn name_parts(name: &str, slot: Option<usize>) -> Vec<Part> {
+    let title = slot.map_or("Profile".to_string(), |i| format!("Profile C{}", i + 1));
+    vec![Part::Line { text: title, y: 0, h: 12, scroll: false }, Part::Line { text: name.to_string(), y: 12, h: 28, scroll: false }]
 }
 
 /// Step time of text that is too long and moves.
@@ -476,6 +503,19 @@ mod tests {
         let bar = |percent| lit(&show(&[Part::Bar { y: 30, h: 8, percent }]), 31..37);
         assert_eq!((bar(0), bar(100)), (12, 720));
         assert!(bar(50) > 350 && bar(50) < 370);
+    }
+
+    #[test]
+    fn a_new_profile_shows_its_name_for_a_moment() {
+        let mut n = Names::default();
+        assert_eq!(n.look("K", "Default"), None, "nothing at the start");
+        assert_eq!(n.look("K", "FPS"), Some("FPS"));
+        assert_eq!(n.look("K", "FPS"), Some("FPS"), "stays for two seconds");
+        assert_eq!(n.look("Other", "Default"), None, "each keyboard on its own");
+        n.0.get_mut("K").unwrap().1 = Instant::now().checked_sub(Duration::from_secs(3));
+        assert_eq!(n.look("K", "FPS"), None);
+        let f = show(&name_parts("Sweaty ranked nights", Some(1)));
+        assert!(lit(&f, 0..12) > 40 && lit(&f, 12..40) > 80);
     }
 
     #[test]

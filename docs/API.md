@@ -169,6 +169,13 @@ Body: `{"device": "<device id>" | null, "profile": "<profile id>" | null}`. Reme
 Windows default). It switches by itself when the active device changes, fallback included. 404
 for a profile that is not on this channel. Replies with the full state.
 
+### `PUT /api/v1/show-profile-name`, `PUT /api/v1/autostart` (added 2026-12-30)
+
+Body: `{"enabled": bool}`; both reply with the full state (`showProfileName`, `autostart`). The first shows a keyboard
+profile's name on the keyboard's screen for two seconds when it changes. The second is "Start with Windows"; 409 when
+Task Manager has it turned off. The state also has `version` and `keyboards`: `[{"name", "link", "battery", "charging",
+"profile"}]`, where `battery` is null if unknown and `profile` is the one in use now.
+
 ### `DELETE /api/v1/apps/{exe}` (added 2026-12-30)
 
 Forgets the app's channel and volume. The next time it plays it counts as a new app. Replies with the

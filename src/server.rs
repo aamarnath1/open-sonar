@@ -806,6 +806,26 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             crate::headset::queue_writes(vec![cmd]);
             Ok(Reply::Json(state_json(state)))
         }
+        (Method::Put, ["api", "v1", "show-profile-name"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            let on = change.get("enabled").and_then(Value::as_bool).ok_or_else(|| bad("expected {\"enabled\": true|false}"))?;
+            {
+                let mut st = crate::lock(state);
+                st.config.show_profile_name = on;
+                st.config.save();
+            }
+            Ok(Reply::Json(state_json(state)))
+        }
+        (Method::Put, ["api", "v1", "autostart"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            let on = change.get("enabled").and_then(Value::as_bool).ok_or_else(|| bad("expected {\"enabled\": true|false}"))?;
+            log!("start with Windows -> {on} ({source})");
+            crate::tray::set_autostart(on);
+            if on && !crate::tray::autostart() {
+                return Err((409, "Task Manager has open-sonar turned off under Startup apps. Turn it on there.".into()));
+            }
+            Ok(Reply::Json(state_json(state)))
+        }
         (Method::Put, ["api", "v1", "mirror-headset-mute"]) => {
             let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
             let on = change.get("enabled").and_then(Value::as_bool).ok_or_else(|| bad("expected {\"enabled\": bool}"))?;
@@ -1025,7 +1045,18 @@ fn community_gif(file: &str) -> Res {
     }
 }
 
+/// Battery and profile of every keyboard, for the top of the page.
+fn keyboards(gear: &[crate::gear::Gear], c: &config::Config, front: &str) -> Vec<Value> {
+    gear.iter()
+        .filter(|g| !g.light_keys.is_empty())
+        .map(|g| json!({ "name": g.name, "link": g.link, "battery": g.battery, "charging": g.charging, "profile": c.gear.get(&g.name).map(|c| &c.in_use(front).name) }))
+        .collect()
+}
+
 fn state_json(state: &State) -> Value {
+    // Tests share one device list and change it while others compare states.
+    let gear = if cfg!(test) { Vec::new() } else { crate::lock(&crate::gear::GEAR).clone() };
+    let front = crate::gear::front();
     let st = crate::lock(&state);
     let c = &st.config;
     let mut channels = vec![json!({ "id": "master", "label": "Master", "volume": c.master.volume, "muted": c.master.muted })];
@@ -1066,6 +1097,10 @@ fn state_json(state: &State) -> Value {
             "mic": st.snapshot.mic_fx, "micAvailable": st.snapshot.mic_fx_available, "micStatus": st.snapshot.mic_status,
         },
         "headset": st.headset,
+        "keyboards": keyboards(&gear, c, &front),
+        "showProfileName": c.show_profile_name,
+        "autostart": crate::tray::autostart(),
+        "version": env!("CARGO_PKG_VERSION"),
         "mirrorHeadsetMute": c.mirror_headset_mute,
         "manageDefaults": c.manage_defaults,
         "hotkeys": { "enabled": c.hotkeys_enabled, "keys": c.hotkeys, "failed": *crate::lock(&crate::hotkeys::FAILED) },
@@ -1206,7 +1241,7 @@ mod tests {
         let s = state();
         let (code, v) = call(&s, Method::Get, "/api/v1/state", "");
         assert_eq!(code, 200);
-        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error"]));
+        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "autostart", "version"]));
         assert_eq!(keys(&v["windowsDefaults"]), set(&["output", "communications", "input"]));
         assert_eq!(v["sonar"], json!({ "channelsOnSonar": [], "defaultsOnSonar": false }));
         assert_eq!(keys(&v["eq"]), set(&["enabled", "available", "apps", "mic", "micAvailable", "micStatus"]));
@@ -1242,6 +1277,23 @@ mod tests {
         assert_eq!((v["channels"][3]["deviceMissing"].as_bool(), &v["channels"][3]["activeDevice"]), (Some(true), &json!("{0.0.0.00000000}.{out}")));
         assert_eq!(call(&s, Method::Put, "/api/v1/channels/nope", r#"{"volume": 1}"#).0, 404);
         assert_eq!(call(&s, Method::Put, "/api/v1/channels/game", "not json").0, 400);
+    }
+
+    #[test]
+    fn keyboards_show_battery_and_the_profile_in_use() {
+        let g = crate::gear::Gear {
+            name: "State Board".into(), kind: crate::gear::Kind::Keyboard, ids: vec!["fffe".into()], link: Some("cable"), battery: Some(61), charging: true,
+            light_keys: vec![4], actuation_keys: vec![], stored_actuation: Default::default(), supported: true, tested: true, error: None,
+        };
+        let mut c = config::Config::default();
+        let of = |name: &str, apps: &[&str]| crate::config::GearProfile { name: name.into(), apps: apps.iter().map(|a| a.to_string()).collect(), ..Default::default() };
+        c.gear.insert("State Board".into(), crate::config::GearConfig { active: "Work".into(), profiles: vec![of("Work", &[]), of("FPS", &["game.exe"])] });
+        let mouse = crate::gear::Gear { light_keys: vec![], ..g.clone() };
+        assert_eq!(keyboards(&[g.clone(), mouse], &c, ""), [json!({ "name": "State Board", "link": "cable", "battery": 61, "charging": true, "profile": "Work" })]);
+        assert_eq!(keyboards(&[g], &c, "game.exe")[0]["profile"], "FPS", "the linked app is in front");
+        let s = state();
+        assert_eq!(call(&s, Method::Put, "/api/v1/show-profile-name", r#"{"enabled": false}"#).1["showProfileName"], false);
+        assert_eq!(call(&s, Method::Put, "/api/v1/show-profile-name", "{}").0, 400);
     }
 
     #[test]
