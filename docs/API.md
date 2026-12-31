@@ -69,6 +69,9 @@ Everything the mixer page shows. Poll every 1-2 s.
   the channel plays on `fallback` (`null` = Windows default; also the Windows default if the
   fallback is missing too). `activeDevice` is the id it plays on now (`null` = Windows default).
   It goes back to `device` by itself when that returns.
+- `outputs[].about` (added 2026-12-31): `{rate, bits, channels, kind, bus, spatial}` or `null`. `kind` is `headphones`,
+  `speakers`, `hdmi`, `digital` or `other`; `bus` is `usb`, `bluetooth` or empty; `spatial` says that Dolby, DTS or Windows
+  Sonic is on for it.
 - `outputs[].internal`, `inputs[].internal` (added 2026-12-30): a virtual device used as plumbing
   (Sonar's devices, Steam Streaming, VB-Cable). Leave these out of device pickers.
 - `apps[]`: apps that have sound open, plus apps that have a channel but are not running
@@ -157,8 +160,8 @@ A setup is a saved device for each channel; applying one switches every channel 
 ### `PUT /api/v1/channels/{id}` (stable)
 
 Body: any of `{"volume": 0.5, "muted": true, "device": "<id>" | null, "fallback": "<id>" | null}`, and for game, chat,
-media and aux (added 2026-12-30) `"boost"` (0-12 dB above 100%), `"spatial"` (bool) and `"width"` (0-100). These work
-while EQ is on. Spatial on Game also takes real 7.1 where the silent device is set to it (`PUT /api/v1/surround`).
+media and aux (added 2026-12-30) `"boost"` (0-12 dB above 100%), `"spatial"` (bool), `"width"` (0-100, focused to immersive) and `"distance"` (0-100, close to
+far; added 2026-12-31). These work while EQ is on. Spatial on Game also takes real 7.1 where the silent device is set to it (`PUT /api/v1/surround`).
 `device` and `fallback` are not allowed on `master`. Replies with the full state.
 
 Mic mute = `PUT /api/v1/channels/mic {"muted": true}`. This mutes the Windows mic device. The
@@ -285,6 +288,10 @@ for an unknown device, 409 while GG is running. Replies like `GET /api/v1/gear`.
 
 Body: `{"mm": 0.1-4.0, "keys": [codes]}`. Without `keys` it changes every adjustable key. `{"points":
 {"code": mm}}` gives each key its own depth. Same errors.
+
+### `PUT /api/v1/gear/{name}/rapid` (added 2026-12-31, untested)
+
+Rapid trigger, on models with it: `{"mm": 0.4, "keys": [26, 4]}`, or `{"off": true}`. Without `keys` it is for all of them.
 
 ### `GET` and `PUT /api/v1/gear/{name}/screen` (added 2026-12-30)
 

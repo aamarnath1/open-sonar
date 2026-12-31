@@ -143,6 +143,9 @@
   .beta { padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--amber) 20%, transparent); color: var(--amber); font-size: 11px; font-weight: 600; } .kb button.rapid { box-shadow: inset 0 0 0 2px var(--amber); }
   .side .extra { display: grid; grid-template-columns: 1fr 110px 64px; align-items: center; gap: 10px; min-height: 34px; font-size: 13px; } .extra b { font-weight: 500; } .extra span:last-child { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
   .side input[type=range]:not(.fill) { accent-color: var(--c); width: 100%; } .side .monLevel { width: 90px !important; }
+  .moods { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; } .moods button { padding: 5px 11px; border-radius: 99px; font-size: 12px; } .moods button.on { background: color-mix(in srgb, var(--c) 16%, var(--panel2)); border-color: var(--c); color: var(--fg); }
+  .map { display: block; width: 100%; margin: 8px 0 4px; border-radius: 12px; background: var(--panel2); touch-action: none; user-select: none; } .map .ring { fill: none; stroke: var(--line2); stroke-dasharray: 2 4; } .map .wash { fill: var(--c); } .map .head { fill: var(--panel); stroke: var(--dim); stroke-width: 1.5; }
+  .map .hit { fill: transparent; } .map .glow { fill: var(--c); opacity: .3; transition: transform .12s; } .map .dot { fill: var(--panel); stroke: var(--c); stroke-width: 2.5; } .map .spk { cursor: grab; } .map .spk:active { cursor: grabbing; } .map .spk:hover .dot { fill: var(--c); }
   input.tg.small { width: 34px; height: 20px; } input.tg.small::after { width: 14px; height: 14px; } input.tg.small:checked::after { transform: translateX(14px); }
 
   /* EQ curve */
@@ -683,11 +686,15 @@ function card(c) {
 function details(c, k, { out, mic, none, who }) {
   const p = k.panel = document.createElement("div"), q = s => p.querySelector(s);
   p.innerHTML = who("div") + (none ? `<span class="note">open-sonar leaves these apps alone. Drag one to a channel, or choose it here.</span>` : `
-    <h4>${mic ? "Listens to" : "Plays on"}</h4><div class="devs"></div><span class="miss"></span>
+    <h4>${mic ? "Listens to" : "Plays on"}</h4><div class="devs"></div><span class="miss"></span>${out ? `<span class="note about"></span><span class="miss odd"></span>` : ""}
     <h4>${mic ? "Voice preset" : "Preset"}</h4><div class="line"><div class="pick"><button aria-haspopup="listbox" aria-label="Preset for ${esc(c.label)}"><span></span></button></div><button class="editEq">Edit EQ</button></div>
     <div class="eqslot"></div><span class="note eqOff">Presets and sound effects are turned off. <button>Turn on</button></span>
     ${out ? `<h4>Sound effects</h4>
-      <label class="extra" title="For headphones: sound comes from around you instead of from inside your head"><b>Spatial audio <input type="checkbox" class="tg small spat" style="vertical-align:-5px;margin-left:8px"></b><input type="range" class="wide" min="0" max="100" step="5" aria-label="How wide"><span class="wideOut"></span></label>
+      <label class="extra" title="For headphones: sound comes from around you instead of from inside your head"><b>Spatial audio</b><span></span><span><input type="checkbox" class="tg small spat"></span></label>
+      <div class="moods">${ROOMS.map(([n, w, d, why]) => `<button data-w="${w}" data-d="${d}" title="${why}">${n}</button>`).join("")}</div>
+      <div class="room"><svg class="map" role="img" aria-label="You in the middle, the speakers around you. The sliders below do the same as dragging a speaker."></svg>
+      <label class="extra"><b class="wideName">Focus to immersive</b><input type="range" class="wide" min="0" max="100" step="5" aria-label="From focused to immersive"><span class="wideOut"></span></label>
+      <label class="extra"><b>Close to far</b><input type="range" class="dist" min="0" max="100" step="5" aria-label="From close to far away"><span class="distOut"></span></label></div>
       <label class="extra" title="Louder than 100%. Loud peaks are held back, so it does not crackle."><b>Volume boost</b><input type="range" class="boost" min="0" max="12" step="1" aria-label="Volume boost in dB"><span class="boostOut"></span></label><span class="note spatNote"></span>` : ""}
     ${mic ? `<h4>How you sound</h4><div class="line"><button class="micTest" title="Shows your mic next to what apps hear">Test mic</button>
       <label title="Plays your mic the way others hear it, on the Chat channel's device"><input type="checkbox" class="monOn"> Hear myself</label><input type="range" class="monLevel" min="0" max="100" style="width:90px" aria-label="How loud you hear yourself"></div>
@@ -719,9 +726,25 @@ function details(c, k, { out, mic, none, who }) {
   presetPicker(c.id, k);
   if (out) {
     k.spat = q(".spat"); k.wide = q(".wide"); k.boost = q(".boost"); k.wideOut = q(".wideOut"); k.boostOut = q(".boostOut"); k.spatNote = q(".spatNote");
+    Object.assign(k, { about: q(".about"), odd: q(".odd"), moods: q(".moods"), room: q(".room"), map: q(".map"), dist: q(".dist"), distOut: q(".distOut"), wideName: q(".wideName") });
     guard(k.spat).onchange = () => put({ spatial: k.spat.checked });
-    const width = throttled(v => put({ width: v })), boost = throttled(v => put({ boost: v }));
-    guard(k.wide).oninput = () => { setText(k.wideOut, wideName(+k.wide.value)); width(+k.wide.value); };
+    const place = throttled(b => put(b)), boost = throttled(v => put({ boost: v }));
+    const move = () => { drawRoom(c.id, k, +k.wide.value, +k.dist.value); place({ width: +k.wide.value, distance: +k.dist.value }); };
+    guard(k.wide).oninput = guard(k.dist).oninput = move;
+    k.moods.onclick = e => { const b = e.target.closest("button"); if (b) put({ spatial: true, width: +b.dataset.w, distance: +b.dataset.d }); };
+    // A speaker is dragged around the head (wider) and away from it (further).
+    k.map.onpointerdown = e => {
+      if (!e.target.closest(".spk")) return;
+      k.map.setPointerCapture(e.pointerId); k.held = true; e.preventDefault();
+      k.map.onpointermove = m => {
+        const p = new DOMPoint(m.clientX, m.clientY).matrixTransform(k.map.getScreenCTM().inverse()), x = Math.abs(p.x - 160), y = 100 - p.y;
+        const step = v => Math.round(Math.max(0, Math.min(100, v)) / 5) * 5;
+        if (!k.map.classList.contains("placed")) k.wide.value = step((Math.atan2(x, y) * 180 / Math.PI - 30) * 2);
+        k.dist.value = step((Math.hypot(x, y) - NEAR) / (FAR - NEAR) * 100);
+        move();
+      };
+      k.map.onpointerup = k.map.onpointercancel = () => { k.held = false; k.map.onpointermove = k.map.onpointerup = k.map.onpointercancel = null; };
+    };
     guard(k.boost).oninput = () => { setText(k.boostOut, `+${k.boost.value} dB`); boost(+k.boost.value); };
   }
   k.edit.onclick = () => editing === c.id ? closeEditor() : openEditor(c.id);
@@ -734,7 +757,37 @@ function details(c, k, { out, mic, none, who }) {
     mt.onclick = () => { micTest = !micTest; mt.classList.toggle("on", micTest); setText(mt, micTest ? "Stop test" : "Test mic"); q(".mt").hidden = !micTest; };
   }
 }
-const wideName = v => v < 25 ? "focused" : v < 60 ? "natural" : v < 85 ? "wide" : "very wide";
+const wideName = v => v < 25 ? "focus" : v < 60 ? "natural" : v < 85 ? "wide" : "immersive";
+const distName = v => v < 15 ? "close" : v < 45 ? "nearby" : v < 80 ? "far" : "very far";
+// Ready-made places: name, width, distance.
+const ROOMS = [["Close up", 15, 0, "Right in front of you. Clear, for voices and shooters."], ["Natural", 50, 0, "Like good speakers on a desk"], ["Immersive", 85, 20, "All around you"], ["Cinema", 65, 55, "A big screen some rows away"], ["Concert", 95, 100, "At the back of a large hall"]];
+const NEAR = 36, FAR = 90; // how far from the head a speaker is drawn, in map units
+// The head from above with its speakers: two that you place, or the seven of a 7.1 game.
+function drawRoom(ch, k, w, d) {
+  const seven = ch === "game" && S.surround.sinkChannels === 8, r = NEAR + (FAR - NEAR) * d / 100, a = 30 + 50 * w / 100;
+  const spots = seven ? [-30, 30, 0, -90, 90, -150, 150] : [-a, a], at = z => [160 + r * Math.sin(z * Math.PI / 180), 100 - r * Math.cos(z * Math.PI / 180)];
+  if (!k.map.firstChild || k.map.childElementCount !== spots.length + 1) {
+    k.map.innerHTML = `<g class="still">${[NEAR, (NEAR + FAR) / 2, FAR].map(x => `<circle class="ring" cx="160" cy="100" r="${x}"/>`).join("")}<circle class="wash" cx="160" cy="100"/>
+      <path class="head" d="M160 80l6 7h-12z"/><ellipse class="head" cx="143" cy="100" rx="4" ry="7"/><ellipse class="head" cx="177" cy="100" rx="4" ry="7"/><circle class="head" cx="160" cy="100" r="16"/></g>`
+      + spots.map(() => `<g class="spk"><circle class="hit" r="18"/><circle class="glow" data-spk="${ch}" r="8"/><circle class="dot" r="8"/></g>`).join("");
+    k.map.setAttribute("viewBox", seven ? "0 0 320 200" : "0 0 320 126");
+    k.map.classList.toggle("placed", seven);
+  }
+  [...k.map.querySelectorAll(".spk")].forEach((g, i) => g.setAttribute("transform", `translate(${at(spots[i]).map(v => v.toFixed(1)).join(" ")})`));
+  const wash = k.map.querySelector(".wash"); wash.setAttribute("r", (r + 12).toFixed(1)); wash.style.opacity = (.04 + .16 * Math.min(1, w / 100 * .6 + d / 100 * .6)).toFixed(3);
+  setText(k.wideName, seven ? "Dry to roomy" : "Focus to immersive"); // the seven have fixed places
+  setText(k.wideOut, seven ? w + "%" : wideName(w)); setText(k.distOut, distName(d));
+  for (const b of k.moods.children) { const on = !k.room.hidden && +b.dataset.w === w && +b.dataset.d === d; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
+}
+// What the device is, and what about it can make the sound odd.
+const PLUGS = { headphones: "headphones", speakers: "speakers", hdmi: "HDMI or DisplayPort", digital: "digital output" };
+function aboutDevice(a) { return a ? [a.bus === "usb" ? "USB" : a.bus === "bluetooth" ? "Bluetooth" : "", PLUGS[a.kind] || ""].filter(Boolean).join(" ").replace(/^./, x => x.toUpperCase()) : ""; }
+function oddDevice(a, spatial) {
+  if (!a) return "";
+  if (a.bus === "bluetooth" && a.rate <= 16000) return "This is in Bluetooth call quality, because an app uses its mic. Pick another mic to get full sound back.";
+  if (spatial && a.spatial) return "Windows' own spatial sound (Dolby, DTS or Sonic) is on for this device too. Turn one of the two off.";
+  return "";
+}
 // The presets of a channel: a button that opens a search field over the list.
 function presetPicker(ch, k) {
   const btn = k.pick.querySelector("button"); let pop = null;
@@ -802,10 +855,13 @@ function renderChannels() {
     setText(k.pin.nextElementSibling, `Always use this preset on ${activeName}`);
     if (k.spat) {
       if (free(k.spat)) k.spat.checked = c.spatial;
-      k.wide.disabled = !c.spatial;
-      if (free(k.wide)) { k.wide.value = c.width; setText(k.wideOut, c.spatial ? wideName(c.width) : "off"); }
+      k.room.hidden = !c.spatial;
+      if (free(k.wide) && free(k.dist) && !k.held) { k.wide.value = c.width; k.dist.value = c.distance; drawRoom(c.id, k, c.width, c.distance); }
+      const a = active && active.about || S.outputs.filter(d => d.id === S.windowsDefaults.output).map(d => d.about)[0];
+      setText(k.about, a ? [aboutDevice(a), a.bits + " bit", a.rate / 1000 + " kHz", a.channels > 2 ? a.channels + " channels" : ""].filter(Boolean).join(" · ") : "");
+      setText(k.odd, oddDevice(a, c.spatial));
       if (free(k.boost)) { k.boost.value = c.boost; setText(k.boostOut, c.boost ? `+${Math.round(c.boost)} dB` : "off"); }
-      setText(k.spatNote, c.id === "game" && c.spatial && S.surround.sinkChannels !== 8 ? "Games send stereo now. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
+      setText(k.spatNote, !c.spatial ? "" : a && a.kind !== "headphones" ? "Spatial audio is made for headphones. If you listen on speakers here, leave it off." : c.id === "game" && S.surround.sinkChannels !== 8 ? "Games send stereo now. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
     }
     if (!mic) continue;
     if (S.monitor) { if (free(k.monOn)) k.monOn.checked = S.monitor.enabled; setRange(k.monLevel, Math.round(S.monitor.level * 100)); }
@@ -2087,6 +2143,7 @@ function drawLevels(r) {
     i.nextElementSibling.style.left = `calc(${peaks[ch]}% - 2px)`;
     i.nextElementSibling.style.opacity = peaks[ch] > 1 ? .7 : 0;
   });
+  document.querySelectorAll("[data-spk]").forEach(i => { i.style.transform = `scale(${1 + pct(r.channels[i.dataset.spk]) / 80})`; });
   document.querySelectorAll("[data-app]").forEach(i => level(i, pct(r.apps[i.dataset.app])));
   if (micTest) { $("mtRaw").style.width = pct(r.channels.mic) + "%"; $("mtOut").style.width = pct(r.micProcessed) + "%"; }
 }

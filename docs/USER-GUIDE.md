@@ -23,6 +23,8 @@ Each channel is a row: volume, mute, and the icons of its apps. **Click a row** 
 channel opens beside it.
 
 - **Plays on**: the device. Virtual devices (Sonar, Steam Streaming, VB-Cable) are left out.
+  The line under it says what the device is and how Windows runs it, and warns when that can sound odd (a DAC's rate is
+  set in Windows: Sound settings › the device › Format).
 - **Sound**: how it sounds, see below.
 - **Apps**: each app's own volume and channel. You can also drag an app's icon onto another row, or onto **No
   channel**. An icon with a colored edge is playing now. An app shows a letter until open-sonar has seen it play once.
@@ -49,7 +51,9 @@ an icon and a name for each of your devices.
   own copy, which you can rename.
 - **Share** copies a preset as a code. **Add from a share code** (at the end of the preset list) shows the curve before you
   keep it. Color themes have the same in My gear. Nothing is uploaded.
-- **Spatial audio** is for headphones: sound comes from around you instead of from inside your head.
+- **Spatial audio** is for headphones: sound comes from around you instead of from inside your head. Pick a place (Close
+  up, Natural, Immersive, Cinema, Concert), or drag a speaker on the map: around you is focused to immersive, away
+  from you is close to far. The sliders do the same.
 - **Volume boost** goes above 100%. Loud peaks are held back so that it does not crackle.
 - Presets and sound effects can be turned off for all channels: Settings › **Presets and sound effects**. While they are on, the
   apps play through open-sonar, which adds about 40-50 ms. Apps join the next time they start playing.
@@ -150,6 +154,10 @@ it again (about 1 s without sound). Your settings stay.
 
 ## No sound? Something odd?
 
+**You hear someone twice, or an app ignores its preset?** The app has an output device of its own set, next to Windows'
+default. Set it to Default (Discord: Settings › Voice & Video › Output Device) and join the call again. open-sonar
+leaves such an app without a preset so that nothing plays twice.
+
 1. Click **Check everything** (Settings, on the page), or run
    `& "$env:LOCALAPPDATA\Programs\open-sonar\open-sonar-cli.exe" doctor` in PowerShell. Every line
    says PASS, WARN or FAIL with the reason.
@@ -158,6 +166,9 @@ it again (about 1 s without sound). Your settings stay.
    `%LOCALAPPDATA%\Programs\open-sonar\open-sonar-cli.exe restore-pins`. It moves apps off the silent
    EQ device. Then start open-sonar again.
 4. The log is in `%LOCALAPPDATA%\open-sonar\open-sonar.log`.
+
+5. **Report a problem** (Start menu, or Settings › Make a report) shows you everything it collected. **Send with GitHub**
+   opens a page there, filled in; it is public once you press Create.
 
 ## Try it
 

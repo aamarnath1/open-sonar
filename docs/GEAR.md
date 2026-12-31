@@ -52,6 +52,7 @@ Importing reads GG's `apps\engine\db\database.db`, table `configurations`, read-
 | Back to stored lighting | `3B` | `41` | `22` |
 | Actuation, `n 00` (wireless `00 n`) then `key press reset` each | `31 47` per other projects, untried here | `38 61` | `2F` |
 | Battery | | | `92` |
+| Rapid trigger distance, then on or off (**untried**) | | | `37`, `36` |
 | Picture on the screen, 640 bytes | `61` | `1F 81` | `0A` |
 | Give the screen back | `69` | `1F 82` | `0B` |
 | Load the keyboard's own profile `n` (0-4 = C1-C5) | | | `13 n` |
@@ -78,7 +79,8 @@ Importing reads GG's `apps\engine\db\database.db`, table `configurations`, read-
   only when the user picks another profile, and once at its start, not when an app comes to the front.
 - The level dims the colors open-sonar sends as well, so on wireless models those are sent at full brightness.
 - Unknown: whether these actuation values survive unplugging. open-sonar sends them again anyway.
-- Rapid trigger, rapid tap and the second actuation point are not touched.
+- Rapid trigger is offered for 1644 and 1646 only and marked untested. Nothing is sent for it unless it was turned on
+  once. Rapid tap and the second actuation point are not touched.
 
 ## Adding or confirming a device
 
@@ -93,6 +95,9 @@ Importing reads GG's `apps\engine\db\database.db`, table `configurations`, read-
 Do not send commands you have not seen documented or captured: some opcodes erase or flash firmware.
 
 ## Sources
+
+The rapid trigger commands come from [steelmc](https://github.com/milescoviello/steelmc) (MIT), which does not claim to
+have tried them on this keyboard. Its values for colors, actuation and battery are the same as the ones that work here.
 
 Protocol facts and the actuation tables come from
 [steelseriesgg-rs](https://github.com/Ven0m0/steelseriesgg-rs) and

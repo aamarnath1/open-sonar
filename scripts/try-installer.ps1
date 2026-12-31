@@ -35,6 +35,9 @@ if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\open-son
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Out "$env:TEMP\report-ok.txt"
 $r = Get-Content "$env:TEMP\report-ok.txt" -Raw
 if ($r -notmatch "(?m)^running" -or $r -notmatch "Processor:" -or $r -notmatch "own checks") { Write-Host $r; throw "the report misses something" }
+& $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Out "$env:TEMP\report-link.txt" -Link
+$link = (Get-Content "$env:TEMP\report-link.txt" -Raw).Trim()
+if ($link.Length -gt 4000 -or $link -notmatch "Does\+it\+run") { Write-Host $link; throw "the link to GitHub is too long or empty" }
 if ($r -match [regex]::Escape($env:USERNAME) -or $r -match [regex]::Escape($env:COMPUTERNAME)) { throw "the report names the user or the PC" }
 $broken = New-Item -ItemType Directory -Force "$env:TEMP\broken app"
 Copy-Item "$dir\report.ps1" $broken

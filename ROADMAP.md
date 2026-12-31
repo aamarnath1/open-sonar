@@ -4,6 +4,67 @@ open-sonar is a standalone Windows audio mixer that replaces SteelSeries GG Sona
 Arctis Nova 7, and runs Apex keyboards. How it works: `docs/DESIGN.md`. Clients use only the HTTP API in
 `docs/API.md`; breaking changes to it are noted there.
 
+## What people want
+
+SteelSeries has no public list of requests: feedback goes through a button inside GG. So this list was put together
+on 2026-12-31 from articles, reviews and other projects' issue pages. Forums could not be read, so the order is a
+guess. **Missing yours? [Open an issue](https://github.com/aamarnath1/open-sonar/issues/new/choose) and it goes on the list.**
+
+| People ask for | Here |
+|---|---|
+| No account, no ads, no telemetry | Have |
+| Sound that does not vanish when the virtual devices break | Have: apps go to the real device; only the EQ uses a silent one |
+| A second choice when a device is gone, and back again | Have: one per channel. An order of several: planned |
+| Each channel on its own device | Have |
+| Low CPU and memory | Have, and measured again before each release |
+| Settings that stay after an update | Have |
+| An exact battery level, on screen too | Have |
+| Control from a Stream Deck or by hotkey | Part: hotkeys and an HTTP API. A Stream Deck plugin: planned |
+| Changing the sound per game by itself | Planned |
+| A richer keyboard screen | Have |
+| On-screen colors that match the keys | Planned: a color calibration |
+| A macro recorder that works | Planned, phase 4 |
+| A better mic over Bluetooth | Not possible in software: Bluetooth itself lowers the quality. open-sonar warns about it |
+| Linux | Not planned here; see [Linux-Arctis-Manager](https://github.com/elegos/Linux-Arctis-Manager) |
+
+## Sound on every setup
+
+Tried so far on one PC with a USB headset, monitors and a TV.
+
+- [x] Any output Windows shows can be chosen: headset, DAC, monitor, TV, Bluetooth.
+- [x] Each output says what it is: plug, bits, rate. `doctor` and the report have it too.
+- [x] Warnings: spatial sound turned on twice (Dolby, DTS or Windows Sonic), Bluetooth in call quality.
+- [x] An app that plays on two devices at once (Discord with its own output choice) is not heard twice.
+- [ ] Tried with a DAC at 96 and 192 kHz, a GameDAC, Voicemeeter, Wave Link, a Bluetooth headset.
+- [ ] Say so when an app cannot go through the EQ: exclusive mode, ASIO, protected calls.
+- [ ] HDMI: do not cut the first moment of a sound.
+- [ ] Find a device again after a driver update gave it a new id.
+- [ ] Several outputs in order of preference.
+- [ ] Two outputs at once for a channel (headset and TV).
+
+## Spatial audio
+
+- [x] Focus to immersive, close to far, five ready-made places, and a map with speakers to drag.
+- [x] 7.1 from games that send it.
+- [ ] A version for speakers; it is for headphones today.
+- [ ] A test sound that walks around you.
+- [ ] A left/right balance, and mono for one ear.
+- [ ] Night mode: quiet sounds up, loud ones down.
+- [ ] Headphone corrections from AutoEq.
+
+## More devices
+
+One at a time, each marked untried until someone who owns it reports that it works. First only reading, then
+settings the device forgets when unplugged. Facts come from documented projects; code only from those with a
+license that fits.
+
+1. Other Nova 7 models (Gen 1, 7X, 7P): battery, ChatMix, sidetone.
+2. Nova Pro Wireless: battery, ChatMix, base station screen ([BaseDeck](https://github.com/OverbuiltWorks/BaseDeck)).
+3. Nova 5, 5X and 3.
+4. Apex Pro TKL Gen 3 with a cable ([apex-control](https://github.com/Rikearon/apex-control)).
+5. Mice: DPI, polling rate, lights ([rivalcfg](https://github.com/flozz/rivalcfg)).
+6. QcK Prism mouse pads, Alias microphones, Arena speakers: lights, then what is special about each.
+
 ## 1.5: gear
 
 Everything GG's device side does that is worth having, one phase at a time. The full comparison is
@@ -20,7 +81,7 @@ Gate passed on the Apex Pro TKL Wireless Gen 3. Still to try: importing from GG.
 - [x] Named gear profiles that hold color and actuation: add, copy, rename, delete, switch.
 - [x] Link a profile to apps: it switches when the app is in front and back afterwards.
 - [x] The keyboard's own shortcuts: next profile (C1-C5) and brightness, both ways.
-- [ ] Import the keyboard configurations GG has stored.
+- [x] Import the keyboard configurations GG has stored.
 - **Gate:** two profiles with different WASD depth; starting a linked app changes the feel within 2 s.
 - Stored in open-sonar's own settings, not in the keyboard. First, because every later phase adds
   its settings to a profile.
@@ -52,7 +113,8 @@ Only two devices were tried here (Arctis Nova 7 Gen 2, Apex Pro TKL Wireless Gen
       known for that family; everything is put back.
 - [ ] **Copy for an AI chat**: the same report with an introduction, so an AI assistant can help the user.
 - [x] A form for device reports on GitHub, filled in by hand with the result of `open-sonar-cli gear`.
-- [ ] **Send**: opens that form filled in. No server and nothing sent by itself.
+- [x] **Send**: opens GitHub's form filled in. No server and nothing sent by itself.
+- [ ] A way to send it without a GitHub account.
 - [ ] A web page with the same report for people without open-sonar (WebHID: Chrome and Edge only).
 - [ ] Known devices list with model, firmware and what was confirmed, made from the reports.
 - Never in a report: serial numbers, user name, app names, typed keys. Never sent to a device: commands not
@@ -77,12 +139,13 @@ Only two devices were tried here (Arctis Nova 7 Gen 2, Apex Pro TKL Wireless Gen
   systems object to macros, so they are off until turned on and can be limited to chosen apps.
 
 ### Phase 5: key feel and power
-- [ ] Rapid trigger with sensitivity, rapid tap pairs, protection mode.
+- [ ] Rapid trigger with sensitivity: written for the Apex Pro TKL Wireless Gen 3, not yet tried on one.
+- [ ] Rapid tap pairs, protection mode.
 - [ ] Sleep timer, low power mode, battery light, lock key color.
 - **Gate:** a key-down test like the one that proved actuation, for each setting.
 
 ### Phase 6: lighting effects
-- [ ] Wave, breathe, color shift, rainbow; reactive and idle layers.
+- [ ] Wave, breathe, color shift, rainbow; reactive and idle layers. Mice and mouse pads move along.
 - **Gate:** smooth, and under 1% CPU.
 
 ### Release
@@ -125,25 +188,24 @@ random keys. Steps, each only when the one before is proven:
 
 Firmware updates are not planned: on some boards they use the same commands as profiles, and a mistake can break the
 device for good.
- Mice stay with whoever owns one.
 
 ## Next
 
 - [x] Log file: `%LOCALAPPDATA%\open-sonar\open-sonar.log`.
 - [x] Lock poisoning and engine retry, so one panic cannot stop the app.
 - [x] Unit tests for config, routing decisions, ChatMix and the API.
-- Move channels off Sonar's virtual devices, and clean up pins that point at them.
+- [ ] Move channels off Sonar's virtual devices, and clean up pins that point at them.
 - [x] Device hot-plug: fallback device when the TV turns off or the dongle is unplugged.
 - [x] Event stream (SSE) so clients do not have to poll.
-- EQ pipe clock drift (no clicks over long sessions).
+- [ ] EQ pipe clock drift (no clicks over long sessions).
 - [x] Crash recovery (watchdog), install script, CI.
 - [x] Sound profile per output device (Media on the TV, the rest on the headset).
 - [x] Global hotkeys: mic mute, Game/Media volume, output cycle.
 - [x] Tray notifications: battery low, headset on/off, device missing/back.
 - [x] Media ducking while someone talks in Chat.
 - [x] Mic monitor (hear the processed mic).
-- Headset onboard EQ written from a profile.
-- Virtual 7.1 for Game through Steam Streaming Speakers set to 7.1.
+- [x] Headset onboard EQ written from a profile.
+- [x] Virtual 7.1 for Game through Steam Streaming Speakers set to 7.1.
 
 ## Later
 

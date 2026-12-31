@@ -1,6 +1,6 @@
 # What SteelSeries GG does, and what open-sonar has
 
-Checked on 2026-12-30 by reading an installed GG: its interface texts, its settings database and
+Checked on 2026-12-30, brought up to date on 2026-12-31, by reading an installed GG: its interface texts, its settings database and
 its list of bindable actions. The gear is an Apex Pro TKL Wireless Gen 3 and an Arctis Nova 7 (22A1,
 which GG treats as a Gen 2). The plan that follows from this is in `ROADMAP.md`.
 
@@ -13,15 +13,15 @@ which GG treats as a Gen 2). The plan that follows from this is in `ROADMAP.md`.
 |---|---|---|
 | Color per key, brightness | Have | |
 | Actuation per key | Have | 0.1 to 4.0 mm |
-| Five configurations per keyboard, duplicate, rename | 1.5, phase 1 | |
-| Switch configuration when an app starts | 1.5, phase 1 | |
-| Game presets for actuation | Later | Needs profiles first |
-| OLED: own picture, animation | 1.5, phase 2 | 128 x 40, one color |
-| OLED: system monitor, Discord, game stats | 1.5, phase 2 (clock, volume, battery) | Game stats: later |
+| Five configurations per keyboard, duplicate, rename | Have | As many as you want, on the PC |
+| Switch configuration when an app starts | Have | |
+| Game presets for actuation | Have | |
+| OLED: own picture, animation | Have | 128 x 40, one color |
+| OLED: system monitor, Discord, game stats | Part | PC load, clock, music, battery, pets. Discord and game stats: later |
 | Key bindings: another key, media, launch an app, Windows shortcuts, off | 1.5, phase 4 | |
 | Macros: recorded keys with delays, text macros, repeat modes | 1.5, phase 4 | |
 | Meta layer (SS key + key) | Later | Lives in the keyboard |
-| Rapid trigger and its sensitivity | 1.5, phase 5 | |
+| Rapid trigger and its sensitivity | Part | Written, not yet tried on a keyboard |
 | Rapid tap (SOCD), up to 5 pairs | 1.5, phase 5 | GG itself warns that Counter-Strike 2 bans it |
 | Protection mode | 1.5, phase 5 | |
 | Second actuation point with its own binding, up to 8 keys | Later | Needs bindings in the keyboard |
@@ -56,9 +56,9 @@ which GG treats as a Gen 2). The plan that follows from this is in `ROADMAP.md`.
 | Hear yourself, mic test | Have | |
 | Fallback when a device disappears | Have | |
 | Hotkeys: mic mute, volumes, output | Part | Missing: ChatMix, master, one device per channel. Phase 4 |
-| Virtual surround | Part | Needs a 7.1 device; no distance or tuning control |
+| Virtual surround | Have | Width, distance and a speaker map. 7.1 needs Steam Streaming Speakers set to 7.1; no version for speakers |
 | Echo cancelling | Later | |
-| Import, export and share sound profiles | Later | |
+| Import, export and share sound profiles | Have | As a short code |
 | Test sounds per type | Later | |
 | Streamer mode (second mix) | No | |
 
@@ -66,6 +66,6 @@ which GG treats as a Gen 2). The plan that follows from this is in `ROADMAP.md`.
 
 | GG feature | open-sonar |
 |---|---|
-| One profile across all devices, linked to a game (QuickSet) | 1.5, phase 1 |
+| One profile across all devices, linked to a game (QuickSet) | Part: the keyboard. Sound per game is planned |
 | Mice: DPI, polling rate, buttons, lights | Community: help wanted |
 | Moments (clips), 3D Aim Trainer, Aim Tools, giveaways, accounts, cloud sync | No |
