@@ -1,0 +1,8 @@
+#!/bin/sh
+# Commits carry their author only: no co-author, sign-off or "generated with" lines.
+# Used by git after: git config core.hooksPath .githooks
+# The test workflow runs the same check on pull requests.
+if grep -niE '^[[:space:]]*(co-authored-by|signed-off-by|claude-session):|generated (with|by) .*(claude|copilot|codex|chatgpt|cursor)|noreply@anthropic\.com' "$1"; then
+    echo "Please remove the line above from the commit message." >&2
+    exit 1
+fi
