@@ -15,18 +15,25 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{AvSetMmThreadCharacteristicsW, CreateEventW, WaitForSingleObject};
 
-/// How much audio we keep queued in the output device (more = safer, but later). Windows takes
-/// 10 ms at a time, so 10 ms left no margin: any late wake-up was a gap.
-const TARGET_QUEUED: u32 = RATE / 50; // 20 ms
-/// The same for the mic monitor, where a low delay matters more.
+/// Audio queued in the mic monitor's device: a low delay matters most there.
 const MONITOR_QUEUED: u32 = RATE / 100; // 10 ms
 /// Audio waiting plus audio queued in the device: the drift correction steers towards this.
 pub const TARGET_TOTAL: usize = (RATE * 25 / 1000) as usize; // 25 ms
+/// Audio to have before a sound starts to play.
+const HEAD_START: usize = (RATE * 20 / 1000) as usize; // 20 ms
 /// Audio waiting to be queued; past this, older audio is dropped (only if drift correction cannot
 /// keep up, e.g. after a stall) so delay cannot build up.
 const MAX_PENDING_FRAMES: usize = (RATE * 40 / 1000) as usize; // 40 ms
 /// Peak of the processed mic (what apps on CABLE Output hear) since the last read, as f32 bits.
 static MIC_OUT_PEAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Gaps in running sound since open-sonar started: the device ran out of sound and got more right after.
+/// An app that pauses or stops is not one.
+static GAPS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub fn gaps() -> u32 {
+    GAPS.load(Ordering::Relaxed)
+}
 
 /// Processed-mic peak since the last call (0 when the mic pipe is not running).
 pub fn take_mic_out_peak() -> f32 {
@@ -247,6 +254,9 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
         };
         let (mut dropped, mut underruns, mut rendering) = (0usize, 0usize, false);
         let mut report = std::time::Instant::now();
+        // Whether the last piece ended in sound: a gap in silence is none.
+        let mut loud = false;
+        let (mut dry, mut starting): (Option<std::time::Instant>, Option<std::time::Instant>) = (None, None);
         let mut pending: VecDeque<f32> = VecDeque::new();
         let mut buf: Vec<f32> = Vec::new();
         cap_client.Start()?;
@@ -300,7 +310,7 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
             }
             let padding = out_client.GetCurrentPadding()?;
             if rendering && padding == 0 {
-                underruns += 1;
+                dry = Some(std::time::Instant::now());
                 rendering = false; // count each gap once, not every pass until sound returns
             }
             if report.elapsed() >= REPORT_EVERY {
@@ -309,15 +319,31 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
                 }
                 (dropped, underruns, report) = (0, 0, std::time::Instant::now());
             }
-            let free = size.min(TARGET_QUEUED).saturating_sub(padding);
+            // A sound starts with a little in hand: with only the first 10 ms the device would run dry before
+            // the next arrive. One that is over sooner does not wait longer than that.
+            if rendering || pending.is_empty() {
+                starting = None;
+            } else if (pending.len() / 2) < HEAD_START && starting.get_or_insert_with(std::time::Instant::now).elapsed().as_millis() < 30 {
+                continue;
+            }
+            // All of it to the device at once: what waits here does not help when this thread wakes up late. The
+            // delay stays the same, `drift` steers the sum of both.
+            let free = size.saturating_sub(padding);
             let n = free.min((pending.len() / 2) as u32);
             if n > 0 {
+                let audible = |x: &f32| x.abs() > 1e-5;
+                let was = std::mem::replace(&mut loud, pending.range(..n as usize * 2).rev().take(480).any(audible));
+                let goes_on = pending.range(..n as usize * 2).take(480).any(audible);
                 let out = render.GetBuffer(n)? as *mut f32;
                 for (i, s) in pending.drain(..n as usize * 2).enumerate() {
                     *out.add(i) = s;
                 }
                 render.ReleaseBuffer(n, 0)?;
                 rendering = true;
+                if dry.take().is_some_and(|t| t.elapsed().as_millis() < 100) && was && goes_on {
+                    underruns += 1;
+                    GAPS.fetch_add(1, Ordering::Relaxed);
+                }
             }
             if let Some((client, render, size, _)) = &monitor {
                 let excess = mon_pending.len().saturating_sub(MAX_PENDING_FRAMES / 2 * 2);

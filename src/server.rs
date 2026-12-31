@@ -1178,7 +1178,7 @@ fn state_json(state: &State) -> Value {
         "defaultChannel": c.default_channel,
         "eq": {
             "enabled": c.eq, "available": st.snapshot.eq_available, "apps": st.snapshot.eq_apps,
-            "mic": st.snapshot.mic_fx, "micAvailable": st.snapshot.mic_fx_available, "micStatus": st.snapshot.mic_status,
+            "mic": st.snapshot.mic_fx, "micAvailable": st.snapshot.mic_fx_available, "micStatus": st.snapshot.mic_status, "gaps": crate::pipe::gaps(),
         },
         "headset": st.headset,
         "keyboards": keyboards(&gear, c, &front),
@@ -1330,7 +1330,7 @@ mod tests {
         assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "shortcutLights", "deviceLooks", "autostart", "version"]));
         assert_eq!(keys(&v["windowsDefaults"]), set(&["output", "communications", "input"]));
         assert_eq!(v["sonar"], json!({ "channelsOnSonar": [], "defaultsOnSonar": false }));
-        assert_eq!(keys(&v["eq"]), set(&["enabled", "available", "apps", "mic", "micAvailable", "micStatus"]));
+        assert_eq!(keys(&v["eq"]), set(&["enabled", "available", "apps", "mic", "micAvailable", "micStatus", "gaps"]));
         let ids: Vec<&str> = v["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["master", "game", "chat", "media", "aux", "mic"]);
         assert_eq!(keys(&v["channels"][0]), set(&["id", "label", "volume", "muted"]));
