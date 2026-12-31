@@ -39,6 +39,9 @@ pub struct Channel {
     pub spatial: bool,
     #[serde(default = "default_width")]
     pub width: u8,
+    /// Spatial audio: from close to the ears (0) to far away in a big room (100).
+    #[serde(default)]
+    pub distance: u8,
 }
 
 fn default_width() -> u8 {
@@ -47,7 +50,7 @@ fn default_width() -> u8 {
 
 impl Default for Channel {
     fn default() -> Self {
-        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width() }
+        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width(), distance: 0 }
     }
 }
 
@@ -77,6 +80,9 @@ pub struct Config {
     pub unrouted: BTreeSet<String>,
     /// lower-case exe names whose Windows volume open-sonar set: put back to 100% when it lets go.
     pub volume_set: BTreeSet<String>,
+    /// Chat apps with an output device of their own (lower-case exe): kept off the silent device, so voices do not
+    /// come twice (engine::Apart). Forgotten when the app is put in a channel again or presets are turned on.
+    pub plays_apart: BTreeSet<String>,
     /// lower-case exe name -> full path last seen, for the app's icon and name on the page.
     pub app_paths: BTreeMap<String, String>,
     /// channel id -> selected sound profile id (see profiles.rs).
@@ -272,6 +278,8 @@ pub struct GearProfile {
     pub light: Option<Light>,
     /// Key code -> tenths of a mm.
     pub actuation: Option<BTreeMap<u8, u8>>,
+    /// Rapid trigger: key code -> how far it has to come up to let go, in tenths of a mm. Keys not in it: off.
+    pub rapid: Option<BTreeMap<u8, u8>>,
     /// lower-case exe names: the profile is used while one of these apps is in front.
     pub apps: Vec<String>,
     pub screen: Screen,
@@ -496,7 +504,7 @@ impl GearConfig {
     /// Whether the keyboard gets other settings when `self` becomes `new`, with this app in front.
     pub fn looks_other(&self, new: &GearConfig, front: &str) -> bool {
         let (a, b) = (self.in_use(front), new.in_use(front));
-        (&a.light, &a.actuation, &a.screen) != (&b.light, &b.actuation, &b.screen)
+        (&a.light, &a.actuation, &a.rapid, &a.screen) != (&b.light, &b.actuation, &b.rapid, &b.screen)
     }
 
     /// `name` trimmed, if it can be the name of a profile. `except`: the profile being renamed.
@@ -719,6 +727,7 @@ impl Default for Config {
             manage_defaults: false,
             unrouted: BTreeSet::new(),
             volume_set: BTreeSet::new(),
+            plays_apart: BTreeSet::new(),
             device_profiles: BTreeMap::new(),
             hotkeys_enabled: true,
             hotkeys: crate::hotkeys::defaults(),
@@ -1270,6 +1279,7 @@ pub mod tests {
                 name: "FPS".into(),
                 light: Some(Light { brightness: 40, keys: BTreeMap::from([(4, "ff8000".into())]) }),
                 actuation: Some(BTreeMap::from([(5, 18)])),
+                rapid: None,
                 apps: vec!["game.exe".into()],
                 screen: Screen { mode: ScreenMode::Picture, frames: vec!["00".repeat(SCREEN_BYTES)], ..Default::default() },
             }],

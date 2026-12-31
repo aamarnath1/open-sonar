@@ -136,10 +136,30 @@ impl Eq {
         self
     }
 
-    /// Spatial audio for headphones, `width` 0..1 wide (stereo only).
-    pub fn with_spatial(mut self, width: f32, rate: f32) -> Eq {
-        self.spatial = Some(Spatial::new(width, rate));
+    /// Spatial audio for headphones, `width` 0..1 wide and `distance` 0..1 away (stereo only). `placed`: the
+    /// speakers were put in their places before (`Surround`), so only the room is added.
+    pub fn with_spatial(mut self, width: f32, distance: f32, placed: bool, rate: f32) -> Eq {
+        self.spatial = Some(Spatial::new(width, distance, placed, rate));
         self
+    }
+
+    /// Process `samples` while taking over from `old`: one fades into the other and the room goes on ringing,
+    /// so moving a slider does not click.
+    pub fn take_over(&mut self, mut old: Eq, samples: &mut [f32]) {
+        if let (Some(new), Some(old)) = (&mut self.spatial, &old.spatial) {
+            if new.hist.len() == old.hist.len() {
+                new.hist.clone_from(&old.hist);
+                (new.at, new.soft, new.air) = (old.at, old.soft, old.air);
+            }
+        }
+        let mut before = samples.to_vec();
+        old.process(&mut before);
+        self.process(samples);
+        let n = samples.len() as f32;
+        for (i, (new, old)) in samples.iter_mut().zip(before).enumerate() {
+            let t = (i + 1) as f32 / n;
+            *new = old + (*new - old) * t;
+        }
     }
 
     /// Louder by `db` at the end; the limiter after it catches the peaks.
@@ -199,17 +219,37 @@ pub struct Spatial {
     at: usize,
     /// Reflections lose their treble on the walls.
     soft: [f32; 2],
+    /// What comes straight from the speakers: quieter and duller from further away.
+    direct: f32,
+    bright: f32,
+    air: [f32; 2],
 }
 
 impl Spatial {
-    pub fn new(width: f32, rate: f32) -> Spatial {
-        let width = width.clamp(0.0, 1.0);
+    pub fn new(width: f32, distance: f32, placed: bool, rate: f32) -> Spatial {
+        let (width, distance) = (width.clamp(0.0, 1.0), distance.clamp(0.0, 1.0));
         let a = (30.0 + 50.0 * width).to_radians(); // where the speakers stand
-        let far = 10f32.powf(-10.0 * a.sin() / 20.0) * 0.6;
+        // From far away both ears hear nearly the same level.
+        let far = if placed { 0.0 } else { 10f32.powf(-10.0 * a.sin() * (1.0 - 0.5 * distance) / 20.0) * (0.6 + 0.2 * distance) };
         let near = 1.0 / (1.0 + far); // the middle keeps its level
         let delay = (0.0875 / 343.0 * (a + a.sin()) * rate) as usize;
-        let echoes = [(11.3, 0.20), (17.9, 0.16), (23.7, 0.12), (31.1, 0.09)].map(|(ms, g): (f32, f32)| ((ms * rate / 1000.0) as usize, g * width));
-        Spatial { far, near, delay, side: 1.0 + 0.6 * width, echoes, hist: vec![[0.0; 2]; (0.035 * rate) as usize], at: 0, soft: [0.0; 2] }
+        let echoes = [(11.3, 0.20), (17.9, 0.16), (23.7, 0.12), (31.1, 0.09)].map(|(ms, g): (f32, f32)| {
+            // Further away means a bigger room: its walls answer later and louder against the direct sound.
+            ((ms * (1.0 + distance) * rate / 1000.0) as usize, g * (width + 1.6 * distance))
+        });
+        Spatial {
+            far,
+            near,
+            delay,
+            side: if placed { 1.0 } else { 1.0 + 0.6 * width },
+            echoes,
+            hist: vec![[0.0; 2]; (0.065 * rate) as usize],
+            at: 0,
+            soft: [0.0; 2],
+            direct: 1.0 - 0.2 * distance,
+            bright: 1.0 - 0.6 * distance,
+            air: [0.0; 2],
+        }
     }
 
     fn process(&mut self, samples: &mut [f32]) {
@@ -229,7 +269,8 @@ impl Spatial {
             }
             for ear in 0..2 {
                 self.soft[ear] += 0.35 * (wet[ear] - self.soft[ear]);
-                f[ear] = self.near * (x[ear] + self.far * late[1 - ear]) + self.soft[ear];
+                self.air[ear] += self.bright * (self.near * (x[ear] + self.far * late[1 - ear]) - self.air[ear]);
+                f[ear] = self.direct * self.air[ear] + self.soft[ear];
             }
             self.at = (self.at + 1) % n;
         }
@@ -586,18 +627,54 @@ mod tests {
         for width in [0.0, 0.5, 1.0] {
             let mut click = vec![0.0; 48_00 * 2];
             click[0] = 1.0; // left only
-            Spatial::new(width, 48_000.0).process(&mut click);
+            Spatial::new(width, 0.0, false, 48_000.0).process(&mut click);
             let first = |ear: usize| (0..4800).find(|i| click[i * 2 + ear].abs() > 0.05 && (ear == 0 || *i > 0)).unwrap();
             assert_eq!(first(0), 0);
             assert!((10..40).contains(&first(1)), "{width}: {}", first(1));
             assert!(click[first(1) * 2 + 1] < click[0]);
             // The same sound on both sides stays about as loud (echoes add a little).
             let mut x: Vec<f32> = (0..48_000).flat_map(|i| { let v = 0.1 * (2.0 * PI * 300.0 * i as f32 / 48_000.0).sin(); [v, v] }).collect();
-            let mut s = Spatial::new(width, 48_000.0);
+            let mut s = Spatial::new(width, 0.0, false, 48_000.0);
             s.process(&mut x);
             let rms = (x[48_000..].iter().map(|v| v * v).sum::<f32>() / 48_000.0).sqrt() / (0.1 / 2f32.sqrt());
             assert!((0.6..1.6).contains(&rms), "{width}: {rms}");
         }
+    }
+
+    #[test]
+    fn further_away_is_duller_and_has_more_room() {
+        let run = |distance: f32, placed: bool| {
+            let mut x = vec![0.0; 9600];
+            x[0] = 1.0; // a click on the left
+            Spatial::new(0.5, distance, placed, 48_000.0).process(&mut x);
+            let energy = |r: std::ops::Range<usize>| x[r].iter().map(|v| v * v).sum::<f32>();
+            (energy(0..480), energy(480..9600), x[1..200].iter().skip(2).step_by(2).map(|v| v.abs()).sum::<f32>())
+        };
+        let (near, far) = (run(0.0, false), run(1.0, false));
+        assert!(far.0 < near.0 * 0.6 && far.1 > near.1 * 2.0, "{near:?} {far:?}");
+        assert!(run(0.0, true).2 < 1e-6, "7.1 was placed before: nothing crosses over again");
+        // Music stays about as loud, wherever the slider is.
+        for (width, distance) in [(0.0, 0.0), (0.0, 1.0), (0.5, 0.5), (1.0, 1.0)] {
+            let mut seed = 1u32;
+            let mut x: Vec<f32> = (0..96_000).map(|_| { seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (seed >> 16) as f32 / 65_536.0 - 0.5 }).scan(0f32, |low, v| { *low += 0.15 * (v - *low); Some(*low) }).collect();
+            let before = x.iter().map(|v| v * v).sum::<f32>();
+            Spatial::new(width, distance, false, 48_000.0).process(&mut x);
+            let db = 10.0 * (x.iter().map(|v| v * v).sum::<f32>() / before).log10();
+            assert!(db.abs() < 4.5, "{width} {distance}: {db}");
+        }
+    }
+
+    #[test]
+    fn moving_a_spatial_slider_does_not_click() {
+        let tone = |from: usize| (from..from + 4800).flat_map(|i| [0.5 * (2.0 * PI * 200.0 * i as f32 / 48_000.0).sin(); 2]).collect::<Vec<f32>>();
+        let eq = |d: f32| Eq::new(&[], 0.0, 48_000.0, 2).with_spatial(0.5, d, false, 48_000.0);
+        let (mut old, mut new) = (eq(0.50), eq(0.55));
+        let (mut a, mut b) = (tone(0), tone(4800));
+        old.process(&mut a);
+        new.take_over(old, &mut b);
+        a.extend(b);
+        let jump = a.windows(3).skip(2000).fold(0f32, |m, w| m.max((w[2] - w[0]).abs()));
+        assert!(jump < 0.03, "{jump}");
     }
 
     #[test]

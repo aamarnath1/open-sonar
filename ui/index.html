@@ -140,6 +140,7 @@
   .pick input { width: 100%; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); font: inherit; }
   .pick .list { max-height: 300px; margin-top: 6px; overflow-y: auto; } .pick .list small { display: block; padding: 8px 10px 3px; color: var(--faint); font-size: 11px; font-weight: 600; }
   .pick .list button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 13px; } .pick .list button:hover, .pick .list button.at { background: var(--hover2); } .pick .list button.on { color: var(--c); font-weight: 600; background: color-mix(in srgb, var(--c) 14%, transparent); }
+  .beta { padding: 1px 7px; border-radius: 99px; background: color-mix(in srgb, var(--amber) 20%, transparent); color: var(--amber); font-size: 11px; font-weight: 600; } .kb button.rapid { box-shadow: inset 0 0 0 2px var(--amber); }
   .side .extra { display: grid; grid-template-columns: 1fr 110px 64px; align-items: center; gap: 10px; min-height: 34px; font-size: 13px; } .extra b { font-weight: 500; } .extra span:last-child { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
   .side input[type=range]:not(.fill) { accent-color: var(--c); width: 100%; } .side .monLevel { width: 90px !important; }
   input.tg.small { width: 34px; height: 20px; } input.tg.small::after { width: 14px; height: 14px; } input.tg.small:checked::after { transform: translateX(14px); }
@@ -1305,7 +1306,10 @@ function gearCard(d) {
         <button data-g="off" title="Stop using these colors and show the lighting stored in the keyboard">Keyboard's own lighting</button></div></section>
       <section data-for="actuation"><h3><button data-mode="actuation">Actuation</button></h3><div class="body">
         <label title="How far a key goes down before it types">Press depth <output></output><input type="range" min="0.1" max="4" step="0.1" data-g="mm"></label>
-        <button data-g="def">Back to 1.8 mm</button></div></section>
+        <button data-g="def">Back to 1.8 mm</button>
+        <div data-g="rapidBox"><label class="check" title="A key lets go as soon as it moves up a little, and types again as soon as it moves down. Good for stopping fast in shooters."><input type="checkbox" data-g="rapidOn"> Rapid trigger <span class="beta">untested</span></label>
+        <label title="How far a key moves before it lets go or types again">Distance <output></output><input type="range" min="0.1" max="2" step="0.1" data-g="rapid"></label>
+        <span class="note">Nobody has tried this on a real keyboard yet. Turn it on, tap keys quickly, and tell us how it feels. Turning it off puts the keys back.</span></div></div></section>
       <section data-for="screen"><h3><button data-mode="screen">Screen</button></h3><div class="body">
         <select data-s="mode" aria-label="What the screen shows"><option value="off">Keyboard's own</option><option value="live">Live info</option><option value="picture">Picture or GIF</option><option value="pet">Pet</option></select>
         <div class="body" style="padding:0" data-s="look">
@@ -1380,6 +1384,10 @@ function gearCard(d) {
   g.el.querySelectorAll("[data-c]").forEach(b => b.onclick = () => { g.color.value = b.dataset.c; paintKeys(); });
   g.mm.oninput = () => { setText(g.mm.previousElementSibling, (+g.mm.value).toFixed(1) + " mm"); sendMm({ mm: +g.mm.value, ...picked() }); };
   q("[data-g=def]").onclick = () => gearPut(d.name, "actuation", { mm: 1.8, ...picked() });
+  g.rapidOn = guard(q("[data-g=rapidOn]")); g.rapid = guard(q("[data-g=rapid]"));
+  const sendRapid = throttled(v => gearPut(d.name, "rapid", v));
+  g.rapidOn.onchange = () => gearPut(d.name, "rapid", { ...(g.rapidOn.checked ? { mm: +g.rapid.value } : { off: true }), ...picked() });
+  g.rapid.oninput = () => { setText(g.rapid.previousElementSibling, (+g.rapid.value).toFixed(1) + " mm"); if (g.rapidOn.checked) sendRapid({ mm: +g.rapid.value, ...picked() }); };
   q("[data-g=off]").onclick = () => gearPut(d.name, "light", { off: true });
   q("[data-g=none]").onclick = () => { g.sel.clear(); renderGear(); };
   // Themes and game presets, for the selected keys or all. Undo goes back to what was there before the first
@@ -1752,13 +1760,17 @@ function renderGear() {
   if (free(g.bright)) { g.bright.value = d.light ? d.light.brightness : 100; setText(g.bright.previousElementSibling, g.bright.value + "%"); }
   const first = g.sel.size ? [...g.sel][0] : 0x04;
   if (free(g.mm)) { g.mm.value = mmOf(d, first); setText(g.mm.previousElementSibling, mmOf(d, first).toFixed(1) + " mm"); }
+  g.el.querySelector("[data-g=rapidBox]").hidden = !d.rapidKnown;
+  const rapid = (d.rapid || {})[first];
+  if (free(g.rapidOn)) g.rapidOn.checked = rapid !== undefined;
+  if (free(g.rapid)) { g.rapid.value = (rapid ?? 2) / 10; setText(g.rapid.previousElementSibling, ((rapid ?? 2) / 10).toFixed(1) + " mm"); }
   const kb = g.el.querySelector(".kb");
   const edited = g.edit && g.mode === "light" ? g.colorsOf(g.edit) : null;
   kb.classList.toggle("lit", light && !!(d.light || edited)); kb.classList.toggle("depth", !light);
   for (const [k, b] of Object.entries(g.keys)) {
     const adj = d.actuationKeys.includes(+k);
     b.disabled = !light && !adj;
-    b.classList.toggle("sel", g.sel.has(+k));
+    b.classList.toggle("sel", g.sel.has(+k)); b.classList.toggle("rapid", !light && !!(d.rapid && d.rapid[k] !== undefined));
     if (light && (d.light || edited)) b.style.setProperty("--k", edited ? edited[k] || "#ffffff" : rgbOf(d, k)); else b.style.removeProperty("--k");
     b.style.setProperty("--d", mmOf(d, k) * 25 + "%"); b.style.setProperty("--a", levelOf(mmOf(d, k))[2]);
     setText(b.querySelector("small"), !light && adj ? mmOf(d, k).toFixed(1) : "");

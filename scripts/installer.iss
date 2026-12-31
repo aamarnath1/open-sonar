@@ -131,7 +131,9 @@ begin
   Art.Align := alClient;
   Art.Stretch := True;
   Art.Bitmap.LoadFromFile(ExpandConstant('{tmp}\welcome' + Size + '.bmp'));
-  Art.BringToFront;
+  { Its words are in the picture. }
+  WizardForm.WelcomeLabel1.Visible := False;
+  WizardForm.WelcomeLabel2.Visible := False;
   Strip := TPanel.Create(WizardForm);
   Strip.Parent := WizardForm.WelcomePage;
   Strip.BevelOuter := bvNone;

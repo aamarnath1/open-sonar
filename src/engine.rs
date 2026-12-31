@@ -40,12 +40,14 @@ pub struct DeviceInfo {
     /// Plumbing (Sonar's virtual devices, the EQ's silent device, VB-Cable), not something you
     /// listen to or talk into: device pickers leave these out.
     pub internal: bool,
+    /// Outputs only: its format, what it is, and whether Windows adds its own spatial sound.
+    pub about: Option<audio::About>,
 }
 
 impl DeviceInfo {
     pub fn new(id: String, name: String) -> Self {
         let internal = name.starts_with(SONAR_PREFIX) || name.contains("Steam Streaming") || (name.starts_with("CABLE") && name.contains("VB-Audio"));
-        Self { id, name, internal }
+        Self { id, name, internal, about: None }
     }
 }
 
@@ -129,6 +131,8 @@ struct Engine {
     mic_pipe: Option<crate::pipe::Pipe>,
     /// exe -> whether Windows' app volume reaches its sound (see `Reach`).
     reach: HashMap<String, Reach>,
+    /// exe -> an app that plays on two devices at once (see `Apart`).
+    apart: HashMap<String, Apart>,
     /// pid -> parent, read again only when an app with sound is not in it yet.
     parents: HashMap<u32, u32>,
     /// exe path -> display name (read once per exe).
@@ -167,6 +171,34 @@ impl Reach {
                 if n >= 8 && now.duration_since(since).as_millis() >= 1500 { Reach::No } else { Reach::Unsure(n + 1, if n == 0 { now } else { since }) }
             }
             other => other,
+        }
+    }
+}
+
+/// An app that plays on the silent device and on a real one at the same time: Discord with a headset chosen in its
+/// own settings keeps voices there while a stream's sound follows Windows. Capture takes all an app plays, so
+/// a pipe would play the voices a second time. Such an app goes straight to its device, without the EQ.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Apart {
+    since: Instant,
+    /// Last time it played anything.
+    last: Instant,
+    sure: bool,
+}
+
+impl Apart {
+    /// Longer than an app needs to move from one device to the other.
+    const SURE: Duration = Duration::from_millis(600);
+    /// Quiet for so long: it may play in another way now.
+    const FORGET: Duration = Duration::from_secs(600);
+
+    /// `both`: plays on both kinds of device now, `any`: plays anything.
+    fn next(old: Option<Apart>, both: bool, any: bool, now: Instant) -> Option<Apart> {
+        match old {
+            Some(a) if a.sure => (any || now.duration_since(a.last) < Self::FORGET).then(|| Apart { last: if any { now } else { a.last }, ..a }),
+            _ if !both => None,
+            Some(a) => Some(Apart { last: now, sure: now.duration_since(a.since) >= Self::SURE, ..a }),
+            None => Some(Apart { since: now, last: now, sure: false }),
         }
     }
 }
@@ -225,7 +257,7 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
     let events: IMMNotificationClient = DeviceEvents(tx.clone()).into();
     let _ = unsafe { e.RegisterEndpointNotificationCallback(&events) };
     let policy = Policy::new().ok();
-    let mut eng = Engine { state, master: None, audio: audio::Cache::new(e.clone(), tx.clone()), tx, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, reach: HashMap::new(), parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, listening_closely: false, first_pass: true, monitor_level: Default::default() };
+    let mut eng = Engine { state, master: None, audio: audio::Cache::new(e.clone(), tx.clone()), tx, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, reach: HashMap::new(), apart: HashMap::new(), parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, listening_closely: false, first_pass: true, monitor_level: Default::default() };
     match crate::policy::Defaults::new() {
         Ok(d) => eng.defaults = Some(d),
         Err(e) => log!("engine: PolicyConfig (Windows default devices) unavailable: {e}"),
@@ -388,6 +420,7 @@ impl Engine {
         let mut new_rules = BTreeMap::new();
         let mut new_paths = BTreeMap::new();
         let (mut volume_set, mut volume_freed) = (BTreeSet::new(), BTreeSet::new());
+        let mut new_apart = BTreeSet::new();
         let sink = outputs.iter().find(|d| d.name.contains(SINK_NAME)).map(|d| d.id.clone());
         let (headset, profiles) = {
             let st = crate::lock(&self.state);
@@ -426,7 +459,8 @@ impl Engine {
                 let Some(c) = cfg.channels.get(ch) else { continue };
                 // A chosen device that is unplugged (TV off): leave the app where it is.
                 if c.device.as_ref().is_none_or(|d| out_names.contains_key(d)) {
-                    let target = if eq_on(ch, c) { sink.clone() } else { c.device.clone() };
+                    let apart = cfg.plays_apart.contains(&exe) || self.apart.get(&exe).is_some_and(|a| a.sure);
+                    let target = if eq_on(ch, c) && !apart { sink.clone() } else { c.device.clone() };
                     self.pin(s, eRender, target, &cfg, &mut new_originals);
                 }
                 let app = cfg.app_volume.get(&exe).copied().unwrap_or(1.0);
@@ -479,6 +513,28 @@ impl Engine {
             let streams: Vec<(u32, &str, bool)> = render.iter().map(|s| (s.pid, s.device_id.as_str(), s.active)).collect();
             // An actual device instead of "Windows default", so a pipe moves when the default does.
             let default_out = self.audio.default_id(eRender, eConsole).filter(|d| d != sink);
+            let now = Instant::now();
+            let mut apart = HashMap::new();
+            for s in &on_sink {
+                let exe = s.exe.to_lowercase();
+                if owns_sink(&exe) || apart.contains_key(&exe) {
+                    continue;
+                }
+                let (here, away) = (runs(s.pid, true, sink, &streams, parents), runs(s.pid, false, sink, &streams, parents));
+                let old = self.apart.get(&exe).copied();
+                let Some(a) = Apart::next(old, here && away, here || away, now) else { continue };
+                if a.sure && old.is_none_or(|o| !o.sure) {
+                    log!("{exe}: plays on two devices at once, so it goes straight to its device without the EQ. For the EQ, choose the default output in its own sound settings");
+                    // Browsers can do it for a while with a tab that was open before; chat apps do it every time.
+                    if cfg.rules.get(&exe).is_some_and(|ch| ch == "chat") && !cfg.plays_apart.contains(&exe) {
+                        new_apart.insert(exe.clone());
+                        let name = s.exe.trim_end_matches(".exe");
+                        crate::tray::notify_limited(&format!("apart {exe}"), 600, name, &format!("{name} uses a sound device of its own, so open-sonar leaves its sound alone. Missing something? Set its output to Default and join the call again."));
+                    }
+                }
+                apart.insert(exe, a);
+            }
+            self.apart = apart;
             for s in on_sink {
                 // A child of another captured process is already in that capture (process tree).
                 if ancestors(s.pid, parents).any(|p| pids.contains(&p)) {
@@ -496,7 +552,8 @@ impl Engine {
                     (None, None) => None,
                 };
                 if let Some((dev, ch)) = target {
-                    if needs_pipe(s.pid, sink, ch.is_some(), &streams, parents) {
+                    let apart = cfg.plays_apart.contains(&exe) || self.apart.get(&exe).is_some_and(|a| a.sure);
+                    if needs_pipe(s.pid, sink, ch.is_some(), apart, &streams, parents) {
                         want.insert(s.pid, (dev.or_else(|| default_out.clone()), ch));
                     }
                 }
@@ -512,12 +569,12 @@ impl Engine {
             let c = ch.as_ref().and_then(|c| cfg.channels.get(c)).cloned().unwrap_or_default();
             let key = ch.as_ref().map(|name| {
                 let p = profiles.get(name).map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
-                format!("{p}|{}|{}", c.boost, if c.spatial { c.width as i32 } else { -1 })
+                format!("{p}|{}|{}|{}", c.boost, if c.spatial { c.width as i32 } else { -1 }, c.distance)
             }).unwrap_or_default();
             let eq = || {
                 let eq = ch.as_ref().and_then(|c| profiles.get(c)).map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost);
-                // 7.1 is mixed for headphones already.
-                if c.spatial && !surround(&ch) { eq.with_spatial(c.width as f32 / 100.0, crate::loopback::RATE as f32) } else { eq }
+                // 7.1 is mixed for headphones already: it only gets the room.
+                if c.spatial { eq.with_spatial(c.width as f32 / 100.0, c.distance as f32 / 100.0, surround(&ch), crate::loopback::RATE as f32) } else { eq }
             };
             match self.pipes.get_mut(&pid) {
                 Some(p) if p.key != key => p.set_eq(eq(), key.clone()),
@@ -535,7 +592,7 @@ impl Engine {
         }
         eq_apps.sort();
         eq_apps.dedup();
-        self.listening_closely = false;
+        self.listening_closely = self.apart.values().any(|a| !a.sure);
         for (pid, pipe) in &self.pipes {
             let Some(exe) = render.iter().find(|s| s.pid == *pid).map(|s| s.exe.to_lowercase()) else { continue };
             // The pipe captures the app with its children, so their meters count too.
@@ -642,7 +699,8 @@ impl Engine {
         }
 
         let mut st = crate::lock(&self.state);
-        let mut changed = !new_originals.is_empty() || !new_rules.is_empty() || !new_paths.is_empty() || !volume_set.is_empty() || !volume_freed.is_empty();
+        let mut changed = !new_originals.is_empty() || !new_rules.is_empty() || !new_paths.is_empty() || !volume_set.is_empty() || !volume_freed.is_empty() || !new_apart.is_empty();
+        st.config.plays_apart.append(&mut new_apart);
         st.config.volume_set.append(&mut volume_set);
         st.config.volume_set.retain(|exe| !volume_freed.contains(exe));
         st.config.app_paths.append(&mut new_paths);
@@ -660,7 +718,7 @@ impl Engine {
             changed |= st.config.adopt_mic(&cfg.channels["mic"], m);
         }
         st.snapshot = Snapshot {
-            outputs: outputs.into_iter().map(|d| DeviceInfo::new(d.id, d.name)).collect(),
+            outputs: outputs.into_iter().map(|d| DeviceInfo { about: d.about, ..DeviceInfo::new(d.id, d.name) }).collect(),
             inputs: inputs.into_iter().map(|d| DeviceInfo::new(d.id, d.name)).collect(),
             apps: apps(&render, &st.config, &out_names, &self.labels),
             error: self.policy.is_none().then(|| "per-app routing API unavailable on this Windows build".into()),
@@ -991,11 +1049,15 @@ fn ancestors(pid: u32, parents: &HashMap<u32, u32>) -> impl Iterator<Item = u32>
 /// runs) would play its sound a second time.
 /// `eq`: the app's channel runs through the EQ, so its next sound is expected on the silent device
 /// and the pipe stays ready between sounds. `streams`: (pid, device id, running now).
-fn needs_pipe(pid: u32, sink: &str, eq: bool, streams: &[(u32, &str, bool)], parents: &HashMap<u32, u32>) -> bool {
-    let running = |on_sink: bool| {
-        streams.iter().any(|(p, dev, active)| *active && (*dev == sink) == on_sink && (*p == pid || ancestors(*p, parents).any(|a| a == pid)))
-    };
-    running(true) || (eq && !running(false))
+/// `apart`: it plays on two devices (see `Apart`), so a pipe only helps while all of it is on the silent one.
+fn needs_pipe(pid: u32, sink: &str, eq: bool, apart: bool, streams: &[(u32, &str, bool)], parents: &HashMap<u32, u32>) -> bool {
+    let running = |on_sink: bool| runs(pid, on_sink, sink, streams, parents);
+    if apart { running(true) && !running(false) } else { running(true) || (eq && !running(false)) }
+}
+
+/// Whether the process or one of its children plays on the silent device (or, `on_sink` false, on another).
+fn runs(pid: u32, on_sink: bool, sink: &str, streams: &[(u32, &str, bool)], parents: &HashMap<u32, u32>) -> bool {
+    streams.iter().any(|(p, dev, active)| *active && (*dev == sink) == on_sink && (*p == pid || ancestors(*p, parents).any(|a| a == pid)))
 }
 
 /// ChatMix dial: Game and Chat are scaled by the headset dial, like Sonar does. Only when the
@@ -1150,7 +1212,7 @@ pub mod tests {
     fn no_pipe_for_an_app_that_plays_on_another_device() {
         // 11 is a child of 10; 20 is unrelated.
         let parents = HashMap::from([(10, 1), (11, 10), (20, 1)]);
-        let needs = |eq, streams: &[(u32, &str, bool)]| needs_pipe(10, "sink", eq, streams, &parents);
+        let needs = |eq, streams: &[(u32, &str, bool)]| needs_pipe(10, "sink", eq, false, streams, &parents);
         assert!(needs(true, &[(10, "sink", true)]), "playing into the EQ");
         assert!(needs(false, &[(10, "sink", true)]), "routing just turned off: must not go silent");
         assert!(needs(true, &[(10, "sink", false)]), "EQ app between sounds: stays ready");
@@ -1340,5 +1402,32 @@ pub mod tests {
         assert_eq!(to("Headphones (2- Arctis Nova 5)"), None);
         let two = present(&["Headphones (7- Arctis Nova 7)", "Headphones (3- Arctis Nova 7)"]);
         assert_eq!(moved_to("Headphones (2- Arctis Nova 7)", two.iter()), None, "two of them: do not guess");
+    }
+
+    /// Discord with a headset chosen in its own settings, while a friend streams: voices came twice.
+    #[test]
+    fn an_app_on_two_devices_is_not_played_twice() {
+        let parents = HashMap::from([(11, 10)]);
+        let both: &[(u32, &str, bool)] = &[(10, "headset", true), (10, "sink", true)];
+        let child: &[(u32, &str, bool)] = &[(11, "headset", true), (10, "sink", true)];
+        for s in [both, child] {
+            assert!(runs(10, true, "sink", s, &parents) && runs(10, false, "sink", s, &parents));
+            assert!(!needs_pipe(10, "sink", true, true, s, &parents), "its voices are heard already");
+        }
+        assert!(needs_pipe(10, "sink", true, true, &both[1..], &parents), "never silent: all of it is on the silent device");
+        assert!(!needs_pipe(10, "sink", true, true, &[(10, "sink", false)], &parents));
+
+        let t = Instant::now();
+        let at = |ms| t + Duration::from_millis(ms);
+        let a = Apart::next(None, true, true, t);
+        assert!(!a.unwrap().sure, "it may be moving from one to the other");
+        assert_eq!(Apart::next(a, false, true, at(100)), None, "it was");
+        let a = Apart::next(a, true, true, at(700));
+        assert!(a.unwrap().sure);
+        let a = Apart::next(a, false, true, at(900));
+        assert!(a.unwrap().sure, "all on the headset now, as we asked: stays so");
+        let a = Apart::next(a, false, false, at(60_000));
+        assert!(a.is_some(), "between two calls");
+        assert_eq!(Apart::next(a, false, false, at(700_000)), None, "quiet for long: the EQ gets another try");
     }
 }

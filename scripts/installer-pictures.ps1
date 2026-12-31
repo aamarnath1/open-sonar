@@ -1,5 +1,5 @@
 # Pictures of the installer's pages, to look at them before a release (used by .github/workflows/release.yml).
-# It clicks through the pages up to the installation, then cancels: nothing is installed.
+# It clicks through all pages, so open-sonar is installed after it.
 param([Parameter(Mandatory)][string]$Setup, [string]$To = "dist\pictures")
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -33,5 +33,11 @@ foreach ($page in "3-beta", "4-tasks", "5-ready") {
     [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
     Save-Picture $page
 }
-$window.Kill()
+# Install, and the last page.
+[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+Start-Sleep -Milliseconds 400
+Save-Picture "6-installing"
+Start-Sleep 25
+Save-Picture "7-finished"
+[System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
 Get-ChildItem $To

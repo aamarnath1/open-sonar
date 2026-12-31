@@ -22,6 +22,8 @@ use windows_core::{Interface, PWSTR, Result};
 pub struct Device {
     pub id: String,
     pub name: String,
+    /// Outputs in the `Cache` only.
+    pub about: Option<About>,
 }
 
 pub struct Session {
@@ -54,7 +56,7 @@ fn describe(d: &IMMDevice) -> Result<Device> {
         let id_s = id.to_string().unwrap_or_default();
         windows::Win32::System::Com::CoTaskMemFree(Some(id.0 as _));
         let name = d.OpenPropertyStore(STGM_READ)?.GetValue(&PKEY_Device_FriendlyName)?.to_string();
-        Ok(Device { id: id_s, name })
+        Ok(Device { id: id_s, name, about: None })
     }
 }
 
@@ -246,7 +248,11 @@ impl Cache {
                     let sessions: IAudioSessionManager2 = unsafe { d.Activate(CLSCTX_ALL, None)? };
                     let news: IAudioSessionNotification = NewSessions(self.tx.clone()).into();
                     let _ = unsafe { sessions.RegisterSessionNotification(&news) };
-                    self.endpoints[side(flow)].push(Endpoint { device: describe(&d)?, sessions, news });
+                    let mut device = describe(&d)?;
+                    if flow == eRender {
+                        device.about = about(&self.e, &device.id);
+                    }
+                    self.endpoints[side(flow)].push(Endpoint { device, sessions, news });
                 }
             }
             self.defaults = [(eRender, eConsole), (eRender, eCommunications), (eCapture, eConsole), (eCapture, eCommunications)].map(|(f, r)| default_role_id(&self.e, f, r));
@@ -363,6 +369,58 @@ pub fn mix_channels(e: &IMMDeviceEnumerator, id: &str) -> Option<u16> {
         let ch = (*f).nChannels;
         windows::Win32::System::Com::CoTaskMemFree(Some(f as *const _));
         Some(ch)
+    }
+}
+
+/// What an output is and how Windows runs it: what matters when the sound is not as it should be.
+#[derive(serde::Serialize, Clone, Default, Debug, PartialEq)]
+pub struct About {
+    pub rate: u32,
+    pub bits: u16,
+    pub channels: u16,
+    /// "headphones", "speakers", "hdmi", "digital" or "other", as the device says.
+    pub kind: &'static str,
+    /// "usb", "bluetooth" or "" (built in, or not known).
+    pub bus: &'static str,
+    /// Dolby Atmos, DTS or Windows Sonic is on for it.
+    pub spatial: bool,
+}
+
+pub fn about(e: &IMMDeviceEnumerator, id: &str) -> Option<About> {
+    use windows::Win32::Media::Audio::{IAudioClient, ISpatialAudioClient, PKEY_AudioEndpoint_FormFactor, WAVEFORMATEX};
+    use windows::Win32::UI::Shell::PropertiesSystem::PROPERTYKEY;
+    // Not in the crate: the format the device itself runs at, and what it is plugged into.
+    const DEVICE_FORMAT: PROPERTYKEY = PROPERTYKEY { fmtid: windows_core::GUID::from_u128(0xf19f064d_082c_4e27_bc73_6882a1bb8e4c), pid: 0 };
+    const ENUMERATOR: PROPERTYKEY = PROPERTYKEY { fmtid: windows_core::GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 24 };
+    let dev = device(e, id)?;
+    unsafe {
+        let store = dev.OpenPropertyStore(STGM_READ).ok()?;
+        let text = |k| store.GetValue(k).map(|v| v.to_string()).unwrap_or_default();
+        let mut a = About::default();
+        if let Ok(v) = store.GetValue(&DEVICE_FORMAT) {
+            let blob = v.as_raw().Anonymous.Anonymous.Anonymous.blob;
+            if v.as_raw().Anonymous.Anonymous.vt == 65 && blob.cbSize as usize >= size_of::<WAVEFORMATEX>() {
+                let f = std::ptr::read_unaligned(blob.pBlobData as *const WAVEFORMATEX);
+                (a.rate, a.bits, a.channels) = (f.nSamplesPerSec, f.wBitsPerSample, f.nChannels);
+            }
+        }
+        if a.rate == 0 {
+            let client: IAudioClient = dev.Activate(CLSCTX_ALL, None).ok()?;
+            let f = client.GetMixFormat().ok()?;
+            (a.rate, a.bits, a.channels) = ((*f).nSamplesPerSec, (*f).wBitsPerSample, (*f).nChannels);
+            windows::Win32::System::Com::CoTaskMemFree(Some(f as *const _));
+        }
+        a.kind = match text(&PKEY_AudioEndpoint_FormFactor).as_str() {
+            "1" => "speakers",
+            "3" | "5" => "headphones",
+            "8" => "digital",
+            "9" => "hdmi",
+            _ => "other",
+        };
+        let bus = text(&ENUMERATOR).to_uppercase();
+        a.bus = if bus.starts_with("BTH") { "bluetooth" } else if bus.starts_with("USB") { "usb" } else { "" };
+        a.spatial = dev.Activate::<ISpatialAudioClient>(CLSCTX_ALL, None).and_then(|c| c.GetMaxDynamicObjectCount()).is_ok_and(|n| n > 0);
+        Some(a)
     }
 }
 

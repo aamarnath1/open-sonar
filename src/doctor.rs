@@ -40,6 +40,28 @@ pub fn run(state: &State) -> Value {
         }
     }
 
+    // Every output, with what can explain odd sound: format, plug, and a second spatial effect.
+    for d in snap.outputs.iter().filter(|d| !d.internal) {
+        let Some(a) = &d.about else { continue };
+        let on = |want: &dyn Fn(&crate::config::Channel) -> bool| {
+            crate::config::OUTPUT_CHANNELS.iter().any(|ch| want(&cfg.channels[*ch]) && crate::engine::active_device(&cfg.channels[*ch], |x| snap.outputs.iter().any(|o| o.id == x)).0.as_ref().or(snap.default_output.as_ref()) == Some(&d.id))
+        };
+        let mut notes = Vec::new();
+        if a.spatial {
+            notes.push("Windows' spatial sound (Dolby, DTS or Sonic) is on");
+        }
+        let twice = a.spatial && on(&|c| c.spatial);
+        if twice {
+            notes.push("open-sonar's too: turn one of them off");
+        }
+        let call = a.bus == "bluetooth" && a.rate <= 16_000;
+        if call {
+            notes.push("in call quality, because its mic is in use");
+        }
+        let plug = if a.bus.is_empty() { String::new() } else { format!("{} ", a.bus) };
+        line(&mut out, if twice || call { "warn" } else { "info" }, "Output", format!("{}: {plug}{}, {} Hz, {} bit, {} channels{}", d.name, a.kind, a.rate, a.bits, a.channels, notes.iter().map(|n| format!("; {n}")).collect::<String>()));
+    }
+
     if cfg.manage_defaults {
         let game = cfg.channels["game"].device.clone();
         let chat = cfg.channels["chat"].device.clone();

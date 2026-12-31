@@ -316,6 +316,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                 match change.get("channel").map(text_or_null).transpose()? {
                     Some(Some(ch)) if OUTPUT_CHANNELS.contains(&ch) => {
                         st.config.rules.insert(exe.clone(), ch.to_string());
+                        st.config.plays_apart.remove(&exe);
                         st.config.auto_rules.get_or_insert_default().remove(&exe);
                         st.config.unrouted.remove(&exe);
                     }
@@ -485,6 +486,9 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             {
                 let mut st = crate::lock(&state);
                 st.config.set_eq(on, source);
+                if on {
+                    st.config.plays_apart.clear();
+                }
                 st.config.save();
             }
             let _ = tx.send(Cmd::Wake);
@@ -538,14 +542,14 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             Ok(Reply::Json(gear_json(state)))
         }
         (Method::Get, ["api", "v1", "community-gifs", file]) => community_gif(file),
-        (Method::Put, ["api", "v1", "gear", name, what @ ("light" | "actuation")]) => {
+        (Method::Put, ["api", "v1", "gear", name, what @ ("light" | "actuation" | "rapid")]) => {
             let name = name.to_string();
             let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
             let Some(g) = crate::lock(&crate::gear::GEAR).iter().find(|g| g.name == name).cloned() else {
                 return Err((404, format!("no such device: {name}")));
             };
             let known = if *what == "light" { &g.light_keys } else { &g.actuation_keys };
-            if known.is_empty() {
+            if known.is_empty() || *what == "rapid" && !g.rapid_known {
                 return Err(bad(&format!("open-sonar cannot set {what} on this device")));
             }
             // No "keys" = the whole keyboard.
@@ -579,6 +583,16 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                     }
                 }
                 new.actuation = Some(set);
+            } else if *what == "rapid" {
+                // Off for some keys keeps the others; off for all is not the same as never set: the keyboard is told.
+                let mut set = new.rapid.take().unwrap_or_default();
+                if change.get("off") == Some(&json!(true)) {
+                    set.retain(|k, _| !keys.contains(k));
+                } else {
+                    let mm = tenths(&change["mm"])?;
+                    set.extend(keys.into_iter().map(|k| (k, mm)));
+                }
+                new.rapid = Some(set);
             } else if change.get("off") == Some(&json!(true)) {
                 new.light = None;
             } else {
@@ -975,7 +989,7 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
         if let Some(m) = change.get("muted").and_then(Value::as_bool) {
             c.muted = m;
         }
-        if ["boost", "spatial", "width"].iter().any(|k| change.get(k).is_some()) && !OUTPUT_CHANNELS.contains(&ch) {
+        if ["boost", "spatial", "width", "distance"].iter().any(|k| change.get(k).is_some()) && !OUTPUT_CHANNELS.contains(&ch) {
             return Err(bad("boost and spatial are for game, chat, media and aux"));
         }
         if let Some(v) = change.get("boost").and_then(Value::as_f64) {
@@ -986,6 +1000,9 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
         }
         if let Some(v) = change.get("width").and_then(Value::as_u64) {
             c.width = v.min(100) as u8;
+        }
+        if let Some(v) = change.get("distance").and_then(Value::as_u64) {
+            c.distance = v.min(100) as u8;
         }
         for (key, slot) in [("device", &mut c.device), ("fallback", &mut c.fallback)] {
             let Some(d) = change.get(key) else { continue };
@@ -1094,6 +1111,7 @@ fn gear_json(state: &State) -> Value {
             let p = c.active_mut();
             v["light"] = json!(p.light);
             v["actuation"] = json!(p.actuation);
+            v["rapid"] = json!(p.rapid);
             v["screen"] = Value::Null;
             if crate::gear::has_screen(g) {
                 let mut s = json!(p.screen);
@@ -1163,7 +1181,7 @@ fn state_json(state: &State) -> Value {
         let profile = c.effective_profile(ch, active.as_ref()).and_then(|id| st.profiles.iter().find(|p| p.channel == *ch && &p.id == id));
         json!({
             "id": ch, "label": config::label(ch), "volume": x.volume, "muted": x.muted, "device": x.device,
-            "boost": x.boost, "spatial": x.spatial, "width": x.width,
+            "boost": x.boost, "spatial": x.spatial, "width": x.width, "distance": x.distance,
             "fallback": x.fallback, "deviceMissing": missing, "activeDevice": active,
             "deviceProfiles": c.device_profiles.get(*ch).cloned().unwrap_or_default(),
             "profile": profile.map(|p| json!({ "id": p.id, "name": p.name })),
@@ -1346,8 +1364,8 @@ mod tests {
         let ids: Vec<&str> = v["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["master", "game", "chat", "media", "aux", "mic"]);
         assert_eq!(keys(&v["channels"][0]), set(&["id", "label", "volume", "muted"]));
-        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "boost", "spatial", "width", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile"]));
-        assert_eq!(keys(&v["outputs"][0]), set(&["id", "name", "internal"]));
+        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "boost", "spatial", "width", "distance", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile"]));
+        assert_eq!(keys(&v["outputs"][0]), set(&["id", "name", "internal", "about"]));
         assert_eq!(call(&s, Method::Get, "/api/v1/headset", ""), (200, Value::Null));
         assert_eq!(call(&s, Method::Get, "/api/v1/levels", "").0, 500, "no audio in tests");
     }
@@ -1381,7 +1399,7 @@ mod tests {
     fn keyboards_show_battery_and_the_profile_in_use() {
         let g = crate::gear::Gear {
             name: "State Board".into(), kind: crate::gear::Kind::Keyboard, ids: vec!["fffe".into()], link: Some("cable"), battery: Some(61), charging: true,
-            light_keys: vec![4], actuation_keys: vec![], stored_actuation: Default::default(), supported: true, tested: true, error: None,
+            light_keys: vec![4], actuation_keys: vec![], rapid_known: false, stored_actuation: Default::default(), supported: true, tested: true, error: None,
         };
         let mut c = config::Config::default();
         let of = |name: &str, apps: &[&str]| crate::config::GearProfile { name: name.into(), apps: apps.iter().map(|a| a.to_string()).collect(), ..Default::default() };
@@ -1397,9 +1415,9 @@ mod tests {
     #[test]
     fn channels_have_boost_and_spatial_and_devices_a_look() {
         let s = state();
-        assert_eq!(call(&s, Method::Put, "/api/v1/channels/game", r#"{"boost": 40, "spatial": true, "width": 80}"#).0, 200);
+        assert_eq!(call(&s, Method::Put, "/api/v1/channels/game", r#"{"boost": 40, "spatial": true, "width": 80, "distance": 300}"#).0, 200);
         let game = || call(&s, Method::Get, "/api/v1/state", "").1["channels"][1].clone();
-        assert_eq!((&game()["boost"], &game()["spatial"], &game()["width"]), (&json!(12.0), &json!(true), &json!(80)));
+        assert_eq!((&game()["boost"], &game()["spatial"], &game()["width"], &game()["distance"]), (&json!(12.0), &json!(true), &json!(80), &json!(100)));
         assert!(crate::lock(&s).config.surround, "Game takes 7.1 where it can");
         assert_eq!(call(&s, Method::Put, "/api/v1/channels/mic", r#"{"boost": 3}"#).0, 400);
         let look = |body: &str| call(&s, Method::Put, "/api/v1/device-looks", body);
@@ -1467,7 +1485,7 @@ mod tests {
     fn test_board() {
         let g: crate::gear::Gear = crate::gear::Gear {
             name: "Test Board".into(), kind: crate::gear::Kind::Keyboard, ids: vec!["ffff".into()], link: Some("cable"), battery: None, charging: false,
-            light_keys: vec![4, 5], actuation_keys: vec![4], stored_actuation: Default::default(), supported: true, tested: true, error: None,
+            light_keys: vec![4, 5], actuation_keys: vec![4], rapid_known: false, stored_actuation: Default::default(), supported: true, tested: true, error: None,
         };
         let mut list = crate::lock(&crate::gear::GEAR);
         if !list.iter().any(|x| x.name == g.name) {
@@ -1974,7 +1992,7 @@ mod tests {
         let s = state();
         crate::lock(&crate::gear::GEAR).push(crate::gear::Gear {
             name: "Level Board".into(), kind: crate::gear::Kind::Keyboard, ids: vec!["1644".into()], link: None, battery: None, charging: false,
-            light_keys: vec![4], actuation_keys: vec![], stored_actuation: Default::default(), supported: true, tested: true, error: None,
+            light_keys: vec![4], actuation_keys: vec![], rapid_known: false, stored_actuation: Default::default(), supported: true, tested: true, error: None,
         });
         if crate::headset::gg_running() {
             return;
@@ -1999,7 +2017,7 @@ mod tests {
         let s = state();
         crate::lock(&crate::gear::GEAR).push(crate::gear::Gear {
             name: "Screen Board".into(), kind: crate::gear::Kind::Keyboard, ids: vec!["1644".into()], link: None, battery: None, charging: false,
-            light_keys: vec![4], actuation_keys: vec![], stored_actuation: Default::default(), supported: true, tested: true, error: None,
+            light_keys: vec![4], actuation_keys: vec![], rapid_known: false, stored_actuation: Default::default(), supported: true, tested: true, error: None,
         });
         test_board();
         let (put, at) = (|name: &str, body: &str| call(&s, Method::Put, &format!("/api/v1/gear/{name}%20Board/screen"), body), "/api/v1/gear/Screen%20Board/screen");
@@ -2025,7 +2043,7 @@ mod tests {
         // Another name than `test_board`: the tests share the list.
         crate::lock(&crate::gear::GEAR).push(crate::gear::Gear {
             name: "Stored Board".into(), kind: crate::gear::Kind::Keyboard, ids: vec!["1646".into()], link: Some("cable"), battery: None, charging: false,
-            light_keys: vec![4, 5], actuation_keys: vec![4], stored_actuation: [(4, 18), (5, 20)].into(), supported: true, tested: true, error: None,
+            light_keys: vec![4, 5], actuation_keys: vec![4], rapid_known: true, stored_actuation: [(4, 18), (5, 20)].into(), supported: true, tested: true, error: None,
         });
         let put = |what: &str, body: &str| {
             let (code, v) = call(&s, Method::Put, &format!("/api/v1/gear/Stored%20Board/{what}"), body);
@@ -2047,6 +2065,9 @@ mod tests {
         assert_eq!(put("light", r##"{"colors": {"4": "#FF0000", "5": "00ff00"}}"##), (200, json!({ "brightness": 40, "keys": { "4": "ff0000", "5": "00ff00" } })), "a theme");
         assert_eq!(put("actuation", r#"{"points": {"4": 0.5}}"#), (200, json!({ "4": 5, "5": 20 })), "a preset");
         assert_eq!(put("actuation", r#"{"points": {"4": 4.0}}"#), (200, json!({ "4": 40, "5": 20 })));
+        assert_eq!(put("rapid", r#"{"mm": 0.3}"#), (200, json!({ "4": 3 })), "every adjustable key");
+        assert_eq!(put("rapid", r#"{"mm": 5}"#).0, 400);
+        assert_eq!(put("rapid", r#"{"off": true, "keys": [4]}"#), (200, json!({})));
         assert_eq!(put("light", r#"{"off": true}"#), (200, Value::Null));
         assert_eq!(crate::lock(&s).config.gear["Stored Board"].profiles[0].actuation, Some([(4, 40), (5, 20)].into()), "lighting off leaves actuation");
     }

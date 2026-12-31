@@ -283,6 +283,8 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
         let mut mon_pending: VecDeque<f32> = VecDeque::new();
         let (out_client, render, size) = render_client(device)?;
         let mut eq = crate::lock(slot).take().unwrap_or_else(|| Eq::new(&[], 0.0, RATE as f32, 2));
+        // The one before, until sound has faded from it to the new one.
+        let mut leaving: Option<Eq> = None;
         let mut limiter = Limiter::new(RATE as f32, 2);
         let mut drift = Drift::new(TARGET_TOTAL);
         let label = match source {
@@ -305,7 +307,8 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
             // nothing. The time limit is for stopping, and for what still waits to be played.
             WaitForSingleObject(ready.0, if pending.is_empty() && mon_pending.is_empty() { 100 } else { 10 });
             if let Some(new) = crate::lock(slot).take() {
-                eq = new;
+                let old = std::mem::replace(&mut eq, new);
+                leaving.get_or_insert(old);
             }
             while capture.GetNextPacketSize()? > 0 {
                 let mut data = std::ptr::null_mut();
@@ -331,7 +334,10 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
                 let now = f32::from_bits(volume.load(Ordering::Relaxed));
                 if level > 0.0 {
                     fade(&mut buf, gain, now);
-                    eq.process(&mut buf);
+                    match leaving.take() {
+                        Some(old) => eq.take_over(old, &mut buf),
+                        None => eq.process(&mut buf),
+                    }
                     limiter.process(&mut buf);
                 }
                 gain = now;

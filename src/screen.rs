@@ -665,7 +665,7 @@ mod tests {
         let st = Shared { config: Default::default(), snapshot: Default::default(), headset: None, profiles: Vec::new() };
         let g = Gear {
             name: "K".into(), kind: crate::gear::Kind::Keyboard, ids: vec![], link: None, battery: Some(90), charging: true, light_keys: vec![],
-            actuation_keys: vec![], stored_actuation: Default::default(), supported: true, tested: true, error: None,
+            actuation_keys: vec![], rapid_known: false, stored_actuation: Default::default(), supported: true, tested: true, error: None,
         };
         let media = screen_info::Media { title: "Song".into(), artist: "Band".into(), position: 30.0, length: 60.0 };
         let info = Info { media: Some(media), pc: Some(screen_info::Pc { cpu: 5, gpu: None, ram: 50 }) };
