@@ -156,7 +156,9 @@ A setup is a saved device for each channel; applying one switches every channel 
 
 ### `PUT /api/v1/channels/{id}` (stable)
 
-Body: any of `{"volume": 0.5, "muted": true, "device": "<id>" | null, "fallback": "<id>" | null}`.
+Body: any of `{"volume": 0.5, "muted": true, "device": "<id>" | null, "fallback": "<id>" | null}`, and for game, chat,
+media and aux (added 2026-12-30) `"boost"` (0-12 dB above 100%), `"spatial"` (bool) and `"width"` (0-100). These work
+while EQ is on. Spatial on Game also takes real 7.1 where the silent device is set to it (`PUT /api/v1/surround`).
 `device` and `fallback` are not allowed on `master`. Replies with the full state.
 
 Mic mute = `PUT /api/v1/channels/mic {"muted": true}`. This mutes the Windows mic device. The
@@ -175,6 +177,20 @@ Body: `{"enabled": bool}`; both reply with the full state (`showProfileName`, `a
 profile's name on the keyboard's screen for two seconds when it changes. The second is "Start with Windows"; 409 when
 Task Manager has it turned off. The state also has `version` and `keyboards`: `[{"name", "link", "battery", "charging",
 "profile"}]`, where `battery` is null if unknown and `profile` is the one in use now.
+
+### `PUT /api/v1/shortcut-lights`, `PUT /api/v1/device-looks` (added 2026-12-30)
+
+`{"enabled": bool}`: while Ctrl, Alt or Win is held, only the keys that do something in the app in front are lit
+(`src/shortcuts.rs`). `lightsMs` in `GET /api/v1/gear` is how long the last change took to reach the keyboard.
+
+`{"device": "Headphones (7- Arctis Nova 7)", "look": {"icon": "headset" | null, "name": "My headset" | null}}`: icon and name
+for a device in open-sonar only. Both null = automatic. In the state as `deviceLooks`, by name without the port number.
+
+### `GET /api/v1/pets`, `PUT` and `DELETE /api/v1/pets/{name}` (added 2026-12-30)
+
+Figures for keyboard screens. Body: `{"idle": [...], "typing": [...], "sleep": [...]}`, each up to 12 pictures as hex like
+`frames` of the screen, `idle` at least one. One shows with `PUT /api/v1/gear/{name}/screen`
+`{"mode": "pet", "pet": "<name>", "petInfo": bool}`; `petInfo` puts the clock or the typing speed beside it.
 
 ### `DELETE /api/v1/apps/{exe}` (added 2026-12-30)
 

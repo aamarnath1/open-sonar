@@ -59,6 +59,7 @@ fn watch(state: &State) {
     let (mut popup, mut names) = (Popup::default(), Names::default());
     let mut failed: HashMap<String, Instant> = HashMap::new();
     let mut wave = vec![0u8; WAVE];
+    let mut typing = Typing::default();
     let (mut audio, mut heard) = (None, Instant::now());
     loop {
         if gg_checked.is_none_or(|t| t.elapsed().as_secs() >= 1) {
@@ -84,6 +85,7 @@ fn watch(state: &State) {
                 let st = crate::lock(state);
                 popup.look(&st);
                 let info = screen_info::get();
+                typing.look(crate::keys::pressed(), Instant::now());
                 gear.iter()
                     .filter(|g| !gg && crate::gear::screen_id(g).is_some())
                     .map(|g| {
@@ -98,10 +100,24 @@ fn watch(state: &State) {
                             f.get(start.elapsed().as_millis() as usize / p.screen.delay_ms.max(1) as usize % f.len().max(1)).and_then(|f| crate::config::parse_frame(f))
                         });
                         let s = p.map(|p| p.screen.without_frames()).unwrap_or_default();
+                        let due = match st.config.pets.iter().find(|x| s.mode == ScreenMode::Pet && x.name == s.pet) {
+                            Some(pet) => {
+                                pause = pause.min(if typing.now() { 60 } else { 250 });
+                                typing.picture(pet, start.elapsed().as_millis() as usize).and_then(|f| crate::config::parse_frame(f))
+                            }
+                            None => due,
+                        };
                         if let Some(name) = names.look(&g.name, p.map_or("", |p| &p.name)).filter(|_| st.config.show_profile_name) {
                             return (g, s, name_parts(name, c.and_then(|c| c.profiles.iter().position(|p| p.name == name).filter(|&i| i < 5 && c.profiles.len() > 1))), due, true);
                         }
-                        let parts = if s.mode == ScreenMode::Live { live(&s, &st, g, p.map_or("", |p| &p.name), &popup, &info, start.elapsed().as_secs()) } else { Vec::new() };
+                        let parts = if s.mode == ScreenMode::Pet && s.pet_info {
+                            let text = if typing.now() { typing.wpm().to_string() } else { clock() };
+                            let mut parts = vec![Part::Side { text, y: if typing.now() { 2 } else { 6 }, h: if typing.now() { 24 } else { 28 } }];
+                            if typing.now() {
+                                parts.push(Part::Side { text: "wpm".into(), y: 25, h: 13 });
+                            }
+                            parts
+                        } else if s.mode == ScreenMode::Live { live(&s, &st, g, p.map_or("", |p| &p.name), &popup, &info, start.elapsed().as_secs()) } else { Vec::new() };
                         (g, s, parts, due, false)
                     })
                     .collect()
@@ -121,6 +137,18 @@ fn watch(state: &State) {
                     ScreenMode::Off => None,
                     _ if s.idle_mins > 0 && idle_secs() >= s.idle_mins as u32 * 60 => Some(vec![0; SCREEN_BYTES]),
                     ScreenMode::Picture => due,
+                    ScreenMode::Pet => due.map(|mut f| {
+                        if s.pet_info {
+                            // The figure is in the middle: a quarter of the screen to the left, and the text beside it.
+                            for (row, text) in f.chunks_mut(W / 8).zip(draw(&parts, s.font, 0).0.chunks(W / 8)) {
+                                row.copy_within(W / 32.., 0);
+                                row[W / 8 - W / 32..].fill(0);
+                                row.iter_mut().zip(text).for_each(|(a, b)| *a |= b);
+                            }
+                        }
+                        nudge(&mut f, start.elapsed().as_secs() / 60);
+                        f
+                    }),
                     ScreenMode::Live => {
                         let (mut frame, moving) = draw(&parts, s.font, start.elapsed().as_millis() as usize / SCROLL_MS * 4);
                         if moving {
@@ -158,6 +186,51 @@ fn watch(state: &State) {
             }
         }
         std::thread::sleep(Duration::from_millis(pause));
+    }
+}
+
+/// How much is being typed: numbers of keys only.
+#[derive(Default)]
+struct Typing {
+    count: u32,
+    last: Option<Instant>,
+    /// When keys were pressed in the last ten seconds, and how many.
+    recent: std::collections::VecDeque<(Instant, u32)>,
+}
+
+impl Typing {
+    fn look(&mut self, count: u32, now: Instant) {
+        if self.last.is_some_and(|l| now.duration_since(l).as_secs() >= 4) {
+            self.recent.clear(); // a pause: the speed is that of what comes next
+        }
+        if count != self.count {
+            self.recent.push_back((now, count.wrapping_sub(self.count)));
+            (self.count, self.last) = (count, Some(now));
+        }
+        while self.recent.front().is_some_and(|r| now.duration_since(r.0).as_secs() >= 10) {
+            self.recent.pop_front();
+        }
+    }
+
+    fn now(&self) -> bool {
+        self.last.is_some_and(|l| l.elapsed().as_millis() < 1500)
+    }
+
+    /// Words (five keys) per minute.
+    fn wpm(&self) -> u32 {
+        let (Some(first), Some(last)) = (self.recent.front(), self.recent.back()) else { return 0 };
+        let keys: u32 = self.recent.iter().map(|r| r.1).sum();
+        (keys as f32 / 5.0 * 60.0 / last.0.duration_since(first.0).as_secs_f32().max(2.0)) as u32
+    }
+
+    fn picture<'a>(&self, pet: &'a crate::config::Pet, ms: usize) -> Option<&'a String> {
+        let asleep = self.last.is_none_or(|l| l.elapsed().as_secs() >= 60);
+        let (list, i) = match (self.now(), asleep) {
+            (true, _) if !pet.typing.is_empty() => (&pet.typing, self.count as usize),
+            (_, true) if !pet.sleep.is_empty() => (&pet.sleep, ms / 800),
+            _ => (&pet.idle, ms / 400),
+        };
+        list.get(i % list.len().max(1))
     }
 }
 
@@ -217,6 +290,8 @@ const SCROLL_MS: usize = 150;
 enum Part {
     /// Centered text in rows `y..y + h`, as large as fits; `scroll`: at full size, moving if too long.
     Line { text: String, y: usize, h: usize, scroll: bool },
+    /// Like Line, but in the right half.
+    Side { text: String, y: usize, h: usize },
     /// A bar with a label before it and the number behind it.
     Meter { label: &'static str, y: usize, percent: u8 },
     /// An outlined bar.
@@ -421,6 +496,7 @@ fn draw(parts: &[Part], font: ScreenFont, scrolled: usize) -> (Frame, bool) {
                             })
                         });
                     }
+                    Part::Side { text: t, y, h } => text(t, *h as i32 * 4 / 5, *y, *h, &mut |w| (w <= 62).then(|| vec![65 + (62 - w) / 2])),
                     Part::Meter { label, y, percent } => {
                         text(label, 11, *y, 13, &mut |_| Some(vec![2]));
                         text(&format!("{percent}%"), 11, *y, 13, &mut |w| Some(vec![W as i32 - 2 - w]));
@@ -450,7 +526,7 @@ fn draw(parts: &[Part], font: ScreenFont, scrolled: usize) -> (Frame, bool) {
         let (x0, w, y0, h, percent) = match *p {
             Part::Bar { y, h, percent } => (4, 120, y, h, percent),
             Part::Meter { y, percent, .. } => (34, 58, y + 3, 7, percent),
-            Part::Line { .. } | Part::Wave(_) => continue,
+            Part::Line { .. } | Part::Side { .. } | Part::Wave(_) => continue,
         };
         for y in y0..y0 + h {
             for x in x0..x0 + w {
@@ -508,6 +584,27 @@ mod tests {
     }
 
     #[test]
+    fn a_pet_types_along_and_falls_asleep() {
+        let list = |c: &str| vec![format!("{c}0"), format!("{c}1")];
+        let pet = crate::config::Pet { name: "Rex".into(), idle: list("i"), typing: list("t"), sleep: list("s") };
+        let mut t = Typing::default();
+        assert_eq!(t.picture(&pet, 0).unwrap(), "s0", "nobody typed yet");
+        let now = Instant::now();
+        for i in 0..=50 {
+            t.look(i, now + Duration::from_millis(i as u64 * 100)); // ten keys a second
+        }
+        assert_eq!((t.wpm() / 10, t.picture(&pet, 0).unwrap().as_str()), (12, "t0"));
+        t.look(51, now + Duration::from_millis(5100));
+        assert_eq!(t.picture(&pet, 0).unwrap(), "t1", "the next picture with every key");
+        t.last = now.checked_sub(Duration::from_secs(5));
+        assert_eq!(t.picture(&pet, 400).unwrap(), "i1");
+        t.look(52, now + Duration::from_secs(20));
+        assert_eq!(t.recent.len(), 1, "a new start after a pause");
+        assert!(lit(&show(&[Part::Side { text: "120".into(), y: 2, h: 24 }]), 2..26) > 60);
+        assert!(show(&[Part::Side { text: "10:42 AM".into(), y: 6, h: 28 }]).chunks(16).all(|r| r[..8].iter().all(|b| *b == 0)), "only in the right half");
+    }
+
+    #[test]
     fn a_new_profile_shows_its_name_for_a_moment() {
         let mut n = Names::default();
         assert_eq!(n.look("K", "Default"), None, "nothing at the start");
@@ -554,7 +651,7 @@ mod tests {
         let info = Info { media: Some(media), pc: Some(screen_info::Pc { cpu: 5, gpu: None, ram: 50 }) };
         let of = |items: &[ScreenItem], per_page, info: &Info| -> Vec<Vec<String>> {
             let s = Screen { items: items.to_vec(), per_page, text: "Hi".into(), ..Default::default() };
-            let name = |p: &Part| match p { Part::Line { text, .. } => text.clone(), Part::Meter { label, .. } => label.to_string(), Part::Bar { percent, .. } => format!("={percent}"), Part::Wave(_) => "wave".into() };
+            let name = |p: &Part| match p { Part::Line { text, .. } | Part::Side { text, .. } => text.clone(), Part::Meter { label, .. } => label.to_string(), Part::Bar { percent, .. } => format!("={percent}"), Part::Wave(_) => "wave".into() };
             pages(&s, &st, &g, "FPS", info).iter().map(|p| p.iter().map(name).collect()).collect()
         };
         assert_eq!(of(&[Profile, Media, Headset, Keyboard, Text, Pc], 2, &info), [vec!["FPS"], vec!["Song", "Band", "=50"], vec!["Keyboard 90% +", "Hi"], vec!["CPU", "RAM"]]);

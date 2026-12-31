@@ -17,12 +17,12 @@ Pro TKL Wireless Gen 3. Open work is in [ROADMAP.md](ROADMAP.md) and the issues.
 - **Channels:** drag an app onto a channel. The channel sets the app's volume and output device.
 - **Fallback device:** if a device disappears (TV off, dongle unplugged), sound moves to another one
   and moves back when it returns.
-- **EQ per channel:** a few ready-made sounds, or your own Sonar profiles, which you can copy and edit. Adds about 40-50 ms.
+- **EQ per channel:** drag a curve, search presets, share them as a code. A few ready-made ones, or your own Sonar profiles, which you can copy and edit. Adds about 40-50 ms.
 - **Mic processing:** noise cancelling, gate, EQ and level control.
 - **Setups:** save every channel's device as "Desk" or "TV" and switch with one click.
-- **Extras:** global hotkeys, lower Media while someone talks, virtual 7.1 for Game.
+- **Extras:** spatial audio, volume boost, global hotkeys, lower Media while someone talks, light and dark.
 - **Arctis Nova 7:** battery, ChatMix dial and headset settings (read-only while GG is running).
-- **Apex keyboards:** key colors, and actuation per key on Apex Pro TKL and Mini boards (quit GG first).
+- **Apex keyboards:** a pet on the screen that types along, lights for the shortcuts of the app in front, key colors, and actuation per key on Apex Pro TKL and Mini boards (quit GG first).
   Confirmed on the Apex Pro TKL Wireless Gen 3 only: see [docs/GEAR.md](docs/GEAR.md).
 
 ## Requirements

@@ -171,6 +171,14 @@ fn light_frame(b: &Board, light: &Light) -> Vec<u8> {
     f
 }
 
+/// Only `keys` lit, in white; the others keep a trace of their color.
+fn shortcut_colors(l: &mut Light, all: &[u8], keys: &std::collections::BTreeSet<u8>) {
+    for k in all {
+        let c = if keys.contains(k) { [255; 3] } else { l.rgb(*k).map(|c| c / 14) };
+        l.keys.insert(*k, format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2]));
+    }
+}
+
 /// Give the lighting back to the keyboard's own stored profile.
 fn light_off_command(b: &Board) -> u8 {
     match b.family {
@@ -726,6 +734,9 @@ fn watch(state: &State) {
                 log!("gear: {}: profile {}{}", g.name, p.name, if c.linked(&front).is_some() { format!(" for {front}") } else { String::new() });
             }
             let mut want = Sent { pid, light: p.light.clone(), actuation: p.actuation.clone() };
+            if let (Some(l), Some(keys)) = (&mut want.light, crate::keys::shown()) {
+                shortcut_colors(l, &light_keys(b), &keys);
+            }
             // A wireless keyboard dims the colors itself, so they are sent bright.
             let bright = want.light.as_mut().filter(|_| wireless(b)).map(|l| level(std::mem::replace(&mut l.brightness, 100)));
             if wireless(b) && c.slot().is_some() && c.slot() != own.slot {
@@ -764,6 +775,7 @@ fn watch(state: &State) {
                 if g.error.is_some() {
                     links.remove(&g.name); // look again whether it is there, and through which id
                 } else {
+                    crate::keys::lights_sent();
                     sent.insert(g.name.clone(), want);
                 }
             }
@@ -806,6 +818,13 @@ mod tests {
 
     fn by_pid(pid: u16) -> &'static Board {
         BOARDS.iter().find(|b| b.pid == pid).unwrap()
+    }
+
+    #[test]
+    fn shortcut_lights_leave_only_the_useful_keys() {
+        let mut l = Light { brightness: 80, keys: BTreeMap::from([(4, "ff8000".into()), (6, "00ff00".into())]) };
+        shortcut_colors(&mut l, &[4, 6, 7], &[6].into());
+        assert_eq!((l.keys[&4].as_str(), l.keys[&6].as_str(), l.keys[&7].as_str(), l.brightness), ("120900", "ffffff", "121212", 80));
     }
 
     #[test]

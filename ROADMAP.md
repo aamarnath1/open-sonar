@@ -94,7 +94,7 @@ Only two devices were tried here (Arctis Nova 7 Gen 2, Apex Pro TKL Wireless Gen
 From a look at what other apps do and what their users ask for (2026-12-30).
 
 Sound:
-- [ ] Drag the EQ curve instead of ten sliders, with plain names (rumble, warmth, voices, footsteps, sparkle).
+- [x] Drag the EQ curve instead of ten sliders, with plain names (rumble, warmth, voices, footsteps, sparkle).
 - [ ] Hold to hear the original, at the same loudness.
 - [ ] A sound per game that switches by itself, like keyboard profiles do.
 - [ ] A light when a sound is turned down to avoid clipping.
@@ -102,9 +102,9 @@ Sound:
 - [ ] Record and replay five seconds of the mic, before and after.
 
 Keyboard:
-- [ ] Hold Ctrl, Alt or Win: only the keys with a shortcut in this app light up.
-- [ ] A pet on the screen that reacts to typing, and typing speed.
-- [ ] Share a theme or a sound as a short code. No server; shown before it is used.
+- [x] Hold Ctrl, Alt or Win: only the keys with a shortcut in this app light up.
+- [x] A pet on the screen that reacts to typing, and typing speed.
+- [x] Share a theme or a sound as a short code. No server; shown before it is used.
 - [ ] Ripples when typing, and lights that follow music.
 - [ ] Health, ammo and bomb timer in CS2 through Valve's own game state feed.
 - Listening to keys must stay on the PC, count nothing but totals, and be off until turned on. No macros that play

@@ -736,6 +736,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                 let mut st = crate::lock(state);
                 log!("surround {} -> {on} ({source})", st.config.surround);
                 st.config.surround = on;
+                st.config.channels.get_mut("game").unwrap().spatial = on;
                 st.config.save();
             }
             let _ = tx.send(Cmd::Wake);
@@ -815,6 +816,54 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                 st.config.save();
             }
             Ok(Reply::Json(state_json(state)))
+        }
+        (Method::Put, ["api", "v1", "shortcut-lights"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            let on = change.get("enabled").and_then(Value::as_bool).ok_or_else(|| bad("expected {\"enabled\": true|false}"))?;
+            {
+                let mut st = crate::lock(state);
+                st.config.shortcut_lights = on;
+                st.config.save();
+            }
+            Ok(Reply::Json(state_json(state)))
+        }
+        (Method::Put, ["api", "v1", "device-looks"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            let device = change.get("device").and_then(Value::as_str).filter(|d| !d.is_empty() && d.len() < 300).ok_or_else(|| bad("device must be its name"))?;
+            let look: config::DeviceLook = serde_json::from_value(change.get("look").cloned().unwrap_or_default()).map_err(|_| bad("look must be {\"icon\", \"name\"}"))?;
+            if look.icon.as_ref().is_some_and(|i| !config::DEVICE_ICONS.contains(&i.as_str())) {
+                return Err(bad(&format!("icon must be one of {:?}", config::DEVICE_ICONS)));
+            }
+            if look.name.as_ref().is_some_and(|n| n.trim().is_empty() || n.chars().count() > 40 || n.chars().any(char::is_control)) {
+                return Err(bad("a name needs 1-40 characters"));
+            }
+            {
+                let mut st = crate::lock(state);
+                let key = crate::engine::unnumbered(device);
+                if look == Default::default() {
+                    st.config.device_looks.remove(&key);
+                } else {
+                    st.config.device_looks.insert(key, look);
+                }
+                st.config.save();
+            }
+            Ok(Reply::Json(state_json(state)))
+        }
+        (Method::Get, ["api", "v1", "pets"]) => Ok(Reply::Json(json!(crate::lock(state).config.pets))),
+        (Method::Put, ["api", "v1", "pets", name]) => {
+            let mut pet: config::Pet = serde_json::from_str(body).map_err(|e| bad(&format!("body: {e}")))?;
+            pet.name = name.to_string();
+            let mut st = crate::lock(state);
+            config::put_pet(&mut st.config.pets, pet).map_err(|e| bad(&e))?;
+            st.config.save();
+            Ok(Reply::Json(json!(st.config.pets)))
+        }
+        (Method::Delete, ["api", "v1", "pets", name]) => {
+            let mut st = crate::lock(state);
+            let i = st.config.pets.iter().position(|p| p.name == *name).ok_or_else(|| (404, "no such pet".to_string()))?;
+            st.config.pets.remove(i);
+            st.config.save();
+            Ok(Reply::Json(json!(st.config.pets)))
         }
         (Method::Put, ["api", "v1", "autostart"]) => {
             let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
@@ -896,6 +945,18 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
         if let Some(m) = change.get("muted").and_then(Value::as_bool) {
             c.muted = m;
         }
+        if ["boost", "spatial", "width"].iter().any(|k| change.get(k).is_some()) && !OUTPUT_CHANNELS.contains(&ch) {
+            return Err(bad("boost and spatial are for game, chat, media and aux"));
+        }
+        if let Some(v) = change.get("boost").and_then(Value::as_f64) {
+            c.boost = (v as f32).clamp(0.0, 12.0);
+        }
+        if let Some(v) = change.get("spatial").and_then(Value::as_bool) {
+            c.spatial = v;
+        }
+        if let Some(v) = change.get("width").and_then(Value::as_u64) {
+            c.width = v.min(100) as u8;
+        }
         for (key, slot) in [("device", &mut c.device), ("fallback", &mut c.fallback)] {
             let Some(d) = change.get(key) else { continue };
             if ch == "master" {
@@ -906,6 +967,9 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
                 Some(id) if known.iter().any(|k| k == id) => Some(id.to_string()),
                 Some(_) => return Err(bad("unknown device id")),
             };
+        }
+        if ch == "game" {
+            st.config.surround = c.spatial; // with 7.1 where the silent device has it
         }
         *st.config.channel_mut(ch).unwrap() = c;
         st.config.save();
@@ -1014,7 +1078,7 @@ fn gear_json(state: &State) -> Value {
         })
         .collect();
     let themes = crate::lock(state).config.themes.clone();
-    json!({ "ggRunning": crate::headset::gg_running(), "devices": devices, "themes": themes })
+    json!({ "ggRunning": crate::headset::gg_running(), "devices": devices, "themes": themes, "lightsMs": crate::keys::lights_took() })
 }
 
 /// A picture from the collection at nlog.us, fetched only when the page asks for it. Its makers are
@@ -1067,6 +1131,7 @@ fn state_json(state: &State) -> Value {
         let profile = c.effective_profile(ch, active.as_ref()).and_then(|id| st.profiles.iter().find(|p| p.channel == *ch && &p.id == id));
         json!({
             "id": ch, "label": config::label(ch), "volume": x.volume, "muted": x.muted, "device": x.device,
+            "boost": x.boost, "spatial": x.spatial, "width": x.width,
             "fallback": x.fallback, "deviceMissing": missing, "activeDevice": active,
             "deviceProfiles": c.device_profiles.get(*ch).cloned().unwrap_or_default(),
             "profile": profile.map(|p| json!({ "id": p.id, "name": p.name })),
@@ -1098,6 +1163,8 @@ fn state_json(state: &State) -> Value {
         "headset": st.headset,
         "keyboards": keyboards(&gear, c, &front),
         "showProfileName": c.show_profile_name,
+        "shortcutLights": c.shortcut_lights,
+        "deviceLooks": c.device_looks,
         "autostart": crate::tray::autostart(),
         "version": env!("CARGO_PKG_VERSION"),
         "mirrorHeadsetMute": c.mirror_headset_mute,
@@ -1240,14 +1307,14 @@ mod tests {
         let s = state();
         let (code, v) = call(&s, Method::Get, "/api/v1/state", "");
         assert_eq!(code, 200);
-        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "autostart", "version"]));
+        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "shortcutLights", "deviceLooks", "autostart", "version"]));
         assert_eq!(keys(&v["windowsDefaults"]), set(&["output", "communications", "input"]));
         assert_eq!(v["sonar"], json!({ "channelsOnSonar": [], "defaultsOnSonar": false }));
         assert_eq!(keys(&v["eq"]), set(&["enabled", "available", "apps", "mic", "micAvailable", "micStatus"]));
         let ids: Vec<&str> = v["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["master", "game", "chat", "media", "aux", "mic"]);
         assert_eq!(keys(&v["channels"][0]), set(&["id", "label", "volume", "muted"]));
-        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile"]));
+        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "boost", "spatial", "width", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile"]));
         assert_eq!(keys(&v["outputs"][0]), set(&["id", "name", "internal"]));
         assert_eq!(call(&s, Method::Get, "/api/v1/headset", ""), (200, Value::Null));
         assert_eq!(call(&s, Method::Get, "/api/v1/levels", "").0, 500, "no audio in tests");
@@ -1293,6 +1360,21 @@ mod tests {
         let s = state();
         assert_eq!(call(&s, Method::Put, "/api/v1/show-profile-name", r#"{"enabled": false}"#).1["showProfileName"], false);
         assert_eq!(call(&s, Method::Put, "/api/v1/show-profile-name", "{}").0, 400);
+    }
+
+    #[test]
+    fn channels_have_boost_and_spatial_and_devices_a_look() {
+        let s = state();
+        assert_eq!(call(&s, Method::Put, "/api/v1/channels/game", r#"{"boost": 40, "spatial": true, "width": 80}"#).0, 200);
+        let game = || call(&s, Method::Get, "/api/v1/state", "").1["channels"][1].clone();
+        assert_eq!((&game()["boost"], &game()["spatial"], &game()["width"]), (&json!(12.0), &json!(true), &json!(80)));
+        assert!(crate::lock(&s).config.surround, "Game takes 7.1 where it can");
+        assert_eq!(call(&s, Method::Put, "/api/v1/channels/mic", r#"{"boost": 3}"#).0, 400);
+        let look = |body: &str| call(&s, Method::Put, "/api/v1/device-looks", body);
+        let (code, v) = look(r#"{"device": "Headphones (7- Arctis Nova 7)", "look": {"icon": "headset", "name": "My cans"}}"#);
+        assert_eq!((code, &v["deviceLooks"]), (200, &json!({ "Headphones (Arctis Nova 7)": { "icon": "headset", "name": "My cans" } })));
+        assert_eq!(look(r#"{"device": "x", "look": {"icon": "rocket"}}"#).0, 400);
+        assert_eq!(look(r#"{"device": "Headphones (8- Arctis Nova 7)", "look": {}}"#).1["deviceLooks"], json!({}));
     }
 
     #[test]
@@ -1757,7 +1839,7 @@ mod tests {
         call(&s, Method::Put, "/api/v1/ducking", r#"{"amountDb": 20, "game": true}"#);
         call(&s, Method::Put, "/api/v1/ducking", r#"{"threshold": 0.5}"#);
         let c = crate::lock(&s).config.clone();
-        assert_eq!(c.channels["game"], config::Channel { volume: 0.6, muted: true, device: Some(out.into()), fallback: Some(out.into()) });
+        assert_eq!(c.channels["game"], config::Channel { volume: 0.6, muted: true, device: Some(out.into()), fallback: Some(out.into()), ..Default::default() });
         assert_eq!((c.rules["a.exe"].as_str(), c.app_volume["a.exe"]), ("game", 0.7));
         assert_eq!((c.rules["b.exe"].as_str(), c.app_volume["b.exe"]), ("chat", 0.5));
         assert_eq!(c.duck, config::DuckConfig { enabled: false, amount_db: 20.0, threshold: 0.5, game: true });

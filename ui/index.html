@@ -11,36 +11,47 @@
     --bg:#0f1115; --panel:#171a20; --panel2:#1d2129; --line:#2a2f38; --fg:#e9ecf1; --dim:#8d95a3; --faint:#7f8898;
     --acc:#4f8cff; --accfill:#2f6fe4; --red:#ff4d5e; --redfill:#d03045; --green:#35d07f; --amber:#f5c542;
     --master:#c9d1dc; --game:#ff8a3d; --chat:#35d07f; --media:#8b7bff; --aux:#f5c542; --mic:#3fc1e0;
+    --track:#0b0d10; --track2:#343a45; --line2:#3a414d; --hover:#232833; --hover2:#2c323e;
+    --okbg:#1d3b2a; --okline:#2f7a4f; --oktext:#7ff0b0; --warnbg:#3a2a12; --warnline:#7a5a1f; --warntext:#ffd27a; --infobg:#14213a; --infotext:#a9c6ff; --badbg:#2a1414;
   }
-  * { box-sizing: border-box; }
+  :root[data-theme=light] {
+    color-scheme: light;
+    --bg:#f3f5f8; --panel:#ffffff; --panel2:#f1f3f7; --line:#dce1e9; --fg:#181c23; --dim:#59626f; --faint:#6d7685;
+    --acc:#2563d9; --accfill:#2563d9; --red:#c9253a; --redfill:#d03045; --green:#0e8a4b; --amber:#946200;
+    --master:#5c6675; --game:#d9600f; --chat:#0e8f4d; --media:#6a55e8; --aux:#a87400; --mic:#0a83a5;
+    --track:#dfe4ec; --track2:#c3cad6; --line2:#b9c1ce; --hover:#e6eaf1; --hover2:#e3e8f0;
+    --okbg:#dcf5e6; --okline:#8fd3ac; --oktext:#0b6a39; --warnbg:#fdf0d2; --warnline:#e4c479; --warntext:#744d00; --infobg:#e2ecff; --infotext:#1d4fae; --badbg:#fde5e8;
+  }
+  * { box-sizing: border-box; } .still * { transition: none !important; }
   html { scrollbar-gutter: stable; } /* the header stays put when switching pages */
   body { margin: 0; font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--fg); }
   main { max-width: 1400px; margin: 0 auto; padding: 18px 22px 40px; }
   button, select { font: inherit; color: var(--fg); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 5px 9px; }
   button { cursor: pointer; transition: background .12s, border-color .12s; }
-  button:hover { border-color: #3a414d; background: #232833; }
+  button:hover { border-color: var(--line2); background: var(--hover); }
   button.on { background: var(--accfill); border-color: var(--accfill); color: #fff; }
   select { max-width: 100%; }
   /* dropdowns: the same look for the list as for the button, where the browser can (others keep their own) */
   @supports (appearance: base-select) {
     select, ::picker(select) { appearance: base-select; }
     select { display: inline-flex; align-items: center; gap: 8px; min-height: 0; cursor: pointer; transition: background .12s, border-color .12s; }
-    select:hover:not(:disabled), select:open { border-color: #3a414d; background: #232833; }
+    select:hover:not(:disabled), select:open { border-color: var(--line2); background: var(--hover); }
     select::picker-icon { content: ""; flex: none; margin-left: auto; width: 6px; height: 6px; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); transition: transform .12s; }
     select:open::picker-icon { transform: translateY(1px) rotate(225deg); }
-    ::picker(select) { margin: 5px 0; padding: 5px; border: 1px solid #3a414d; border-radius: 12px; background: var(--panel2); color: var(--fg); box-shadow: 0 14px 34px #000b; font-size: 13px; max-height: 340px; min-width: max(anchor-size(width), 150px); }
+    ::picker(select) { margin: 5px 0; padding: 5px; border: 1px solid var(--line2); border-radius: 12px; background: var(--panel2); color: var(--fg); box-shadow: 0 14px 34px #000b; font-size: 13px; max-height: 340px; min-width: max(anchor-size(width), 150px); }
     option { display: flex; align-items: center; gap: 9px; min-height: 0; padding: 7px 10px; border-radius: 8px; font-weight: 400; }
-    option:hover, option:focus-visible { background: #2c323e; outline: 0; }
+    option:hover, option:focus-visible { background: var(--hover2); outline: 0; }
     option:checked { background: color-mix(in srgb, var(--acc) 24%, var(--panel2)); font-weight: 600; }
     option::checkmark { order: 1; margin-left: auto; color: var(--acc); content: "✓"; }
     optgroup { padding: 4px 0; color: var(--faint); font-size: 11px; font-weight: 600; } optgroup option { color: var(--fg); font-size: 13px; }
     .chan option::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--o, var(--faint)); }
     .chan [value=game] { --o: var(--game); } .chan [value=chat] { --o: var(--chat); } .chan [value=media] { --o: var(--media); } .chan [value=aux] { --o: var(--aux); }
   }
-  dialog { width: min(420px, 92vw); padding: 20px; border: 1px solid #3a414d; border-radius: 16px; background: var(--panel); color: var(--fg); box-shadow: 0 24px 60px #000c; }
+  dialog { width: min(420px, 92vw); padding: 20px; border: 1px solid var(--line2); border-radius: 16px; background: var(--panel); color: var(--fg); box-shadow: 0 24px 60px #000c; }
   dialog::backdrop { background: #000a; }
   dialog b { font-size: 16px; } dialog p { margin: 8px 0 0; color: var(--dim); font-size: 13px; }
   dialog input { width: 100%; margin-top: 14px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); color: var(--fg); font: inherit; }
+  dialog textarea { width: 100%; height: 110px; margin-top: 14px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel2); color: var(--fg); font: 12px/1.4 Consolas, monospace; resize: vertical; word-break: break-all; }
   dialog div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; } dialog button { padding: 7px 16px; }
   dialog .go { background: var(--accfill); border-color: var(--accfill); color: #fff; }
   :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
@@ -54,11 +65,11 @@
   .pill b { color: var(--fg); font-weight: 600; }
   #gearPills { display: contents; } .pill svg.i { width: 16px; height: 16px; } .pill b.low { color: var(--amber); }
   .pill.off { opacity: .55; }
-  .switch.on { background: #1d3b2a; border-color: #2f7a4f; color: #7ff0b0; }
-  .switch.off { background: #3a2a12; border-color: #7a5a1f; color: #ffd27a; }
-  .banner { padding: 9px 12px; border-radius: 8px; background: #2a2412; color: #f5d37a; margin-bottom: 10px; font-size: 13px; }
-  .banner.info { background: #14213a; color: #a9c6ff; }
-  .banner.err { background: #2a1414; color: var(--red); }
+  .switch.on { background: var(--okbg); border-color: var(--okline); color: var(--oktext); }
+  .switch.off { background: var(--warnbg); border-color: var(--warnline); color: var(--warntext); }
+  .banner { padding: 9px 12px; border-radius: 8px; background: var(--warnbg); color: var(--warntext); margin-bottom: 10px; font-size: 13px; }
+  .banner.info { background: var(--infobg); color: var(--infotext); }
+  .banner.err { background: var(--badbg); color: var(--red); }
   #msg { position: fixed; z-index: 20; left: 50%; bottom: 18px; transform: translateX(-50%); margin: 0; max-width: 90vw; border: 1px solid var(--redfill); }
   #msg:empty { display: none; }
   /* settings: a title, one line that explains it, and the switch */
@@ -68,9 +79,10 @@
   .set + .set { border-top: 1px solid var(--line); } .set.sub { padding: 0 0 13px; border: 0; justify-content: flex-start; gap: 10px; color: var(--dim); font-size: 13px; }
   .set > span:first-child { min-width: 0; } .set b { display: block; font-weight: 600; } .set small { display: block; margin-top: 2px; color: var(--dim); font-size: 12.5px; } .set small:empty { display: none; }
   .set > :last-child:not(span) { flex: none; } .set a { color: var(--acc); }
-  input.tg { appearance: none; -webkit-appearance: none; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 99px; background: #343a45; cursor: pointer; transition: background .15s; }
+  input.tg { appearance: none; -webkit-appearance: none; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 99px; background: var(--track2); cursor: pointer; transition: background .15s; }
   input.tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .15s; }
   input.tg:checked { background: var(--accfill); } input.tg:checked::after { transform: translateX(18px); } input.tg:disabled { opacity: .4; }
+  .look { display: grid; grid-template-columns: 26px 128px minmax(0, 1fr); align-items: center; gap: 10px; padding: 6px 0; } .look > span { color: var(--dim); display: grid; } .look input { min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--fg); font: inherit; } .look select { font-size: 13px; }
   .sets #hkGrid input { width: 150px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--fg); font: inherit; text-align: center; } .sets #hkGrid input.bad { border-color: var(--red); }
   .sets #hkGrid .set { padding: 7px 0; border: 0; } .sets #hkGrid .set b { font-weight: 400; }
   .bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--dim); font-size: 13px; margin: 6px 0 12px; }
@@ -84,7 +96,7 @@
   .rows { display: flex; flex-direction: column; gap: 8px; }
   .chrow { --c: var(--dim); display: grid; grid-template-columns: 190px minmax(140px, 1fr) 44px 40px 176px; align-items: center; gap: 14px; min-height: 76px; padding: 10px 14px;
          border: 1.5px solid var(--line); border-radius: 16px; background: var(--panel); cursor: pointer; transition: border-color .12s, background .12s; }
-  .chrow:hover { border-color: #3a414d; }
+  .chrow:hover { border-color: var(--line2); }
   .chrow.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 7%, var(--panel)); }
   .chrow.master { cursor: default; margin-bottom: 8px; } .chrow.master:hover { border-color: var(--line); }
   .chrow.none { grid-template-columns: 190px minmax(0, 1fr); min-height: 60px; border-style: dashed; background: none; }
@@ -103,7 +115,7 @@
   /* apps: an icon in the row, a line with volume and channel in the details */
   .chips { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
   .chip-app { position: relative; display: grid; place-items: center; width: 38px; height: 38px; border: 2px solid transparent; border-radius: 11px; background: var(--panel2); cursor: grab; touch-action: none; user-select: none; }
-  .chip-app:hover { border-color: #3a414d; } .chip-app.playing { border-color: var(--c); }
+  .chip-app:hover { border-color: var(--line2); } .chip-app.playing { border-color: var(--c); }
   .chip-app.idle img, .chip-app.idle span { opacity: .55; }
   .chip-app img { width: 26px; height: 26px; pointer-events: none; } .chip-app span { color: var(--c); font-weight: 700; }
   .chip-app.dragging { opacity: .3; }
@@ -118,13 +130,34 @@
   body.dragging [data-drop] { border-style: dashed; border-color: var(--c); }
   [data-drop].drop-on { border-style: solid !important; border-color: var(--c) !important; background: color-mix(in srgb, var(--c) 14%, var(--panel)) !important; }
 
-  /* the details */
+  .dv { display: inline-flex; vertical-align: -3px; margin-right: 6px; } .dv svg.i { width: 15px; height: 15px; } .devs .dv { margin-right: 9px; vertical-align: -4px; } .devs .dv svg.i { width: 18px; height: 18px; }
+  .who small { display: flex; align-items: center; } .who small span:last-child { overflow: hidden; text-overflow: ellipsis; }
+
+  /* preset picker: search, then the list */
+  .pick { position: relative; flex: 1; min-width: 0; } .pick > button { display: flex; align-items: center; width: 100%; padding: 8px 12px; text-align: left; } .pick > button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick > button::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: 8px; border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+  .pick .pop { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 5px); padding: 8px; border: 1px solid var(--line2); border-radius: 12px; background: var(--panel2); box-shadow: 0 14px 34px #0007; }
+  .pick input { width: 100%; padding: 8px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg); font: inherit; }
+  .pick .list { max-height: 300px; margin-top: 6px; overflow-y: auto; } .pick .list small { display: block; padding: 8px 10px 3px; color: var(--faint); font-size: 11px; font-weight: 600; }
+  .pick .list button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 13px; } .pick .list button:hover, .pick .list button.at { background: var(--hover2); } .pick .list button.on { color: var(--c); font-weight: 600; background: color-mix(in srgb, var(--c) 14%, transparent); }
+  .side .extra { display: grid; grid-template-columns: 1fr 110px 64px; align-items: center; gap: 10px; min-height: 34px; font-size: 13px; } .extra b { font-weight: 500; } .extra span:last-child { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .side input[type=range]:not(.fill) { accent-color: var(--c); width: 100%; } .side .monLevel { width: 90px !important; }
+  input.tg.small { width: 34px; height: 20px; } input.tg.small::after { width: 14px; height: 14px; } input.tg.small:checked::after { transform: translateX(14px); }
+
+  /* EQ curve */
+  .curve { display: block; width: 100%; margin-top: 10px; border-radius: 10px; background: var(--panel); touch-action: none; user-select: none; }
+  .curve .grid { stroke: var(--line); stroke-width: 1; } .curve text { fill: var(--faint); font: 10px "Segoe UI", system-ui, sans-serif; text-anchor: middle; }
+  .curve .zone { fill: var(--c); opacity: 0; } .curve .zone.on { opacity: .1; }
+  .curve .resp { fill: none; stroke: var(--c); stroke-width: 2.5; } .curve .area { fill: var(--c); opacity: .14; }
+  .curve .pt { fill: var(--panel); stroke: var(--c); stroke-width: 2.5; cursor: grab; } .curve .pt.sel { fill: var(--c); } .curve .pt.off { opacity: .4; stroke-dasharray: 3 2; } .curve .pt:focus-visible { outline: none; stroke: var(--fg); }
+  .band { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; margin-top: 10px; font-size: 12px; color: var(--dim); } .band b { color: var(--fg); font-size: 13px; } .band label > span { white-space: nowrap; min-width: 42px; text-align: right; } .band label { display: flex; align-items: center; gap: 8px; } .band select { font-size: 12px; padding: 3px 8px; }
+
   .side { --c: var(--acc); position: sticky; top: 14px; padding: 18px 20px; border: 1.5px solid color-mix(in srgb, var(--c) 55%, var(--line)); border-radius: 16px; background: var(--panel); }
   .side [hidden] { display: none !important; }
   .side .who { margin-bottom: 4px; } .side .who b { font-size: 18px; }
   .side h4 { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 8px; color: var(--dim); font-size: 12px; font-weight: 600; }
   .side .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .side .profSel { flex: 1; min-width: 0; padding: 8px 12px; } .side .editEq { padding: 8px 14px; }
+  .side .editEq { padding: 8px 14px; }
   .devs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .devs button { overflow: hidden; padding: 9px 12px; border-radius: 10px; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
   .devs button.on { background: color-mix(in srgb, var(--c) 16%, var(--panel2)); border-color: var(--c); color: var(--fg); font-weight: 600; }
@@ -135,14 +168,14 @@
   .mt { margin-top: 10px; }
 
   /* level meter: green/amber/red, peak hold line */
-  .vu { position: relative; height: 4px; margin-top: 5px; border-radius: 2px; background: #0b0d10; overflow: hidden; }
+  .vu { position: relative; height: 4px; margin-top: 5px; border-radius: 2px; background: var(--track); overflow: hidden; }
   .vu i { position: absolute; inset: 0; clip-path: inset(0 100% 0 0); background: linear-gradient(to right, #2fbf71 60%, #e7c341 80%, #ff4d5e); transition: clip-path .09s linear; }
   .vu s { position: absolute; top: 0; bottom: 0; width: 2px; left: 0; background: #fff; opacity: 0; }
 
   /* sliders filled up to their value */
   input.fill { --v: 0%; appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 18px; margin: 0; background: none; cursor: pointer; }
-  input.fill::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--c) var(--v), #0b0d10 var(--v)); }
-  input.fill::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--c) var(--v), #0b0d10 var(--v)); }
+  input.fill::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--c) var(--v), var(--track) var(--v)); }
+  input.fill::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--c) var(--v), var(--track) var(--v)); }
   input.fill::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: var(--panel); border: 3px solid var(--c); }
   input.fill::-moz-range-thumb { box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; background: var(--panel); border: 3px solid var(--c); }
 
@@ -152,7 +185,7 @@
   .mt { display: flex; gap: 16px; font-size: 11px; color: var(--dim); }
   .mt[hidden] { display: none; }
   .mt > div { flex: 1; }
-  .mt .lv { height: 6px; border-radius: 3px; background: #0b0d10; overflow: hidden; margin-top: 2px; }
+  .mt .lv { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; margin-top: 2px; }
   .mt .lv i { display: block; height: 100%; width: 0; background: var(--mic); transition: width .09s linear; }
   .micTest.on { background: var(--mic); border-color: var(--mic); color: #06232b; }
   summary { cursor: pointer; }
@@ -197,9 +230,6 @@
   #eqEditor .top { display: flex; gap: 8px; align-items: center; }
   .hs { color: var(--dim); }
   .row { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--dim); }
-  .bands { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 2px; margin-top: 12px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--dim); }
-  .bands input[type=range] { writing-mode: vertical-lr; direction: rtl; height: 130px; width: auto; }
-  .bands input:disabled { opacity: .35; }
   /* ---- pages ---- */
   .tabs { display: flex; }
   .tabs button { border-radius: 0; margin-left: -1px; }
@@ -233,7 +263,7 @@
   .profiles .cards button.on { background: var(--panel2); border-color: var(--acc); color: var(--fg); box-shadow: 0 0 0 1px var(--acc); }
   .profiles .cards b { overflow: hidden; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
   .profiles .cards b i { margin-right: 7px; padding: 1px 5px; border-radius: 5px; background: var(--line); color: var(--dim); font: 700 10px/15px system-ui; }
-  .profiles .cards .now { position: absolute; top: 11px; right: 11px; padding: 0 7px; border-radius: 9px; background: #1d3b2a; color: #7ff0b0; font: 700 10px/17px system-ui; }
+  .profiles .cards .now { position: absolute; top: 11px; right: 11px; padding: 0 7px; border-radius: 9px; background: var(--okbg); color: var(--oktext); font: 700 10px/17px system-ui; }
   .profiles .cards .live b { max-width: calc(100% - 52px); }
   .profiles .strip { width: 100%; height: 7px; border-radius: 4px; background: var(--line); }
   .profiles .who { display: flex; align-items: center; gap: 4px; min-height: 18px; color: var(--dim); font-size: 12px; } .profiles .who img, .chip img { width: 18px; height: 18px; }
@@ -280,7 +310,7 @@
   .levels button { display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; padding: 10px 12px; border-radius: 10px; border-top: 3px solid var(--a); text-align: left; }
   .levels b { display: flex; justify-content: space-between; gap: 8px; } .levels b span { color: var(--a); }
   .levels button.on { background: color-mix(in srgb, var(--a) 16%, var(--panel2)); border-color: var(--a); color: var(--fg); }
-  .levels .way { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--a) var(--d), #0b0d10 var(--d)); }
+  .levels .way { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--a) var(--d), var(--track) var(--d)); }
   .presets [data-to=actuation] .picks { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); } .picks svg { width: 100%; margin-bottom: 6px; }
   .mine { position: relative; display: grid; } .mine .edit { position: absolute; right: 5px; bottom: 6px; padding: 2px 7px; font-size: 11px; border-color: transparent; background: none; color: var(--dim); } .mine .edit:hover { color: var(--fg); }
   .picks .add { justify-content: center; font-weight: 600; }
@@ -289,7 +319,7 @@
   .maker .go { background: var(--accfill); border-color: var(--accfill); color: #fff; } .maker label { display: grid; gap: 4px; justify-items: center; font-size: 11px; }
   .presets input[type=color] { width: 46px; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); cursor: pointer; }
   .shots button { padding: 8px; gap: 6px; } .shots canvas, .shots img { display: block; width: 100%; aspect-ratio: 128 / 40; margin: 0; border: 0; outline: 0; border-radius: 6px; background: #000; object-fit: contain; image-rendering: pixelated; }
-  .shots b { font-size: 12px; } .scr details { margin-top: 16px; } .scr summary { font-size: 13px; font-weight: 600; color: var(--dim); } .scr details .note { display: block; margin: 8px 0; } .scr a { color: var(--acc); }
+  .shots b { font-size: 12px; } .petmaker { margin-top: 12px; padding: 14px; border: 1px solid var(--acc); border-radius: 12px; background: var(--panel2); display: grid; gap: 12px; font-size: 13px; color: var(--dim); } .petmaker .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .petmaker .shots canvas { width: 100%; aspect-ratio: 128 / 40; image-rendering: pixelated; background: #000; border-radius: 6px; margin: 0; } .petmaker .go { background: var(--accfill); border-color: var(--accfill); color: #fff; } .scr details { margin-top: 16px; } .scr summary { font-size: 13px; font-weight: 600; color: var(--dim); } .scr details .note { display: block; margin: 8px 0; } .scr a { color: var(--acc); }
   .scr .line label { display: flex; align-items: center; gap: 6px; }
   .rail label { align-items: center; }
   .rail .check { justify-content: flex-start; }
@@ -308,6 +338,12 @@
     .rail h3 button { padding: 6px 12px; border: 1px solid var(--line); border-radius: 7px; } .rail .on h3 button { border-color: var(--acc); box-shadow: none; }
     .rail .body { order: 1; flex-basis: 100%; padding: 8px 0 0; } }
 </style>
+<script>
+// Before anything is drawn, so that the page does not flash in the other colors.
+const prefersLight = matchMedia("(prefers-color-scheme: light)");
+function setLook() { const t = localStorage.look; document.documentElement.classList.add("still"); setTimeout(() => document.documentElement.classList.remove("still"), 50); document.documentElement.dataset.theme = t === "light" || t === "dark" ? t : prefersLight.matches ? "light" : "dark"; }
+setLook(); prefersLight.onchange = setLook;
+</script>
 </head>
 <body>
 <main>
@@ -333,7 +369,7 @@
         <label title="How much of your own voice you hear in the headset">Sidetone (hear yourself) <select data-hs="sidetone"><option value="0">off</option><option value="1">low</option><option value="2">medium</option><option value="3">high</option></select></label>
         <label>Mic light <select data-hs="micLedBrightness"><option value="0">off</option><option value="1">low</option><option value="2">medium</option><option value="3">max</option></select></label>
         <label title="Only follows the button when you press it, so muting in the mixer still works"><input type="checkbox" id="mirrorMute"> Mute button also mutes the Mic channel</label>
-        <button id="hsMicEq" title="Voice presets, EQ, noise reduction and noise gate, on the Mixer page">Voice sound and noise reduction…</button></section>
+        <button id="hsMicEq" title="Presets, EQ, noise reduction and noise gate, on the Mixer page">Voice preset and noise reduction…</button></section>
       <section><h4>Sound</h4>
         <label title="Keeps sudden loud sounds down"><input type="checkbox" data-hs="volumeLimiter"> Volume limiter</label>
         <div class="line">Onboard EQ <select id="hsEqProfile"></select></div>
@@ -357,22 +393,30 @@
   <div class="setOnly">
   <div class="sets">
     <section><h3>Sound</h3>
-      <label class="set"><span><b>Sound presets (EQ)</b><small>Plays each channel with the sound you picked in the mixer. Apps join the next time they start playing.</small></span><input type="checkbox" class="tg" id="eq"></label>
+      <label class="set"><span><b>Presets and sound effects</b><small>Runs the preset, spatial audio and volume boost of each channel. Apps join the next time they start playing.</small></span><input type="checkbox" class="tg" id="eq"></label>
       <label class="set"><span><b>Quieter music while people talk</b><small>Lowers Media while someone talks in Chat. <span id="duckNow"></span></small></span><input type="checkbox" class="tg" id="duckOn"></label>
       <div class="set sub" id="duckMore">By <input type="range" id="duckDb" min="3" max="30" step="1" style="width:130px" aria-label="How much quieter"> <span id="duckDbOut"></span>
         <label><input type="checkbox" id="duckGame"> Game too</label></div>
-      <label class="set"><span><b>Surround sound for games</b><small>Virtual 7.1 for headphones. Needs the sound presets on. <span id="surroundNote"></span></small></span><input type="checkbox" class="tg" id="surroundOn"></label>
     </section>
     <section><h3>Apps and devices</h3>
       <div class="set"><span><b>New apps go to</b><small>Where an app lands the first time it plays something.</small></span><select id="default" class="chan" aria-label="New apps go to"></select></div>
       <label class="set"><span><b>Set Windows' devices too</b><small>System sounds follow Game, calls follow Chat, and the mic follows Mic.</small><small id="winDefaults"></small></span><input type="checkbox" class="tg" id="manageDefaults"></label>
+    </section>
+    <section><h3>Keyboard</h3>
+      <label class="set"><span><b>Shortcut lights</b><small>Hold Ctrl, Alt or Win: only the keys that do something in the app in front stay lit. Pauses in full-screen games. Needs colors set in My gear.</small></span><input type="checkbox" class="tg" id="shortcutLights"></label>
       <label class="set"><span><b>Show the profile's name on the keyboard</b><small>For two seconds when the profile changes, on keyboards with a screen.</small></span><input type="checkbox" class="tg" id="showProfileName"></label>
+      <div class="set"><span><small>For the lights and the screen pet, open-sonar counts key presses and sees Ctrl, Shift, Alt and Win. It does not keep, look at or send what you type.</small></span></div>
+    </section>
+    <section><h3>Your devices</h3>
+      <div class="set"><span><small>Pick an icon and a name for each. Only open-sonar shows them; nothing changes in Windows.</small></span></div>
+      <div id="looks"></div>
     </section>
     <section id="hkPanel"><h3>Hotkeys</h3>
       <label class="set"><span><b>Use hotkeys</b><small>They work in games too. Click a field and press the keys you want; clear it to turn that one off.</small></span><input type="checkbox" class="tg" id="hkOn"></label>
       <div id="hkGrid"></div>
     </section>
     <section><h3>open-sonar</h3>
+      <div class="set"><span><b>Look</b><small>Automatic follows Windows.</small></span><select id="look" aria-label="Look"><option value="">Automatic</option><option value="dark">Dark</option><option value="light">Light</option></select></div>
       <label class="set"><span><b>Start with Windows</b><small>Runs quietly next to the clock.</small></span><input type="checkbox" class="tg" id="autostart"></label>
       <label class="set"><span><b>Notifications</b><small>Low battery, headset on or off, a device that went missing.</small></span><input type="checkbox" class="tg" id="notifications"></label>
       <div class="set"><span><b>Something wrong?</b><small>Checks everything and says what to do. It changes nothing.</small></span><button id="doctorBtn">Check everything</button></div>
@@ -398,7 +442,9 @@ const P = {}; // channel -> sound profiles [{id, name, preset}], fetched once
 
 // "Headphones (6- Arctis Nova 7)" -> "Arctis Nova 7", "SAMSUNG (NVIDIA ...)" -> "SAMSUNG"
 const GENERIC = ["headphones", "speakers", "microphone", "headset", "headset earphone", "line"];
+const lookOf = n => (S && S.deviceLooks && S.deviceLooks[(n || "").replace(/ \(\d+- /, " (")]) || {};
 function shortName(n) {
+  if (lookOf(n).name) return lookOf(n).name;
   n = (n || "").replace(/^SteelSeries /, "");
   const i = n.indexOf(" (");
   if (i < 0) return n;
@@ -406,6 +452,12 @@ function shortName(n) {
   if (!GENERIC.includes(head.toLowerCase())) return head;
   return /^\d/.test(inner) && inner.includes("- ") ? inner.split("- ").slice(1).join("- ") : inner;
 }
+
+// What kind of device it is, from its name, until the user picks an icon.
+const KINDS = [["headset", /headset|arctis|hyperx|blackshark|kraken|cloud (ii|iii|alpha)/i], ["earbuds", /buds|airpods|earphone/i], ["headphones", /headphone|wh-1000|\bhd ?\d{3}/i], ["soundbar", /soundbar|sound bar/i], ["webcam", /brio|webcam|camera|\bc9\d\d/i],
+  ["tv", /samsung|bravia|\btv\b|hisense|\btcl\b|vizio|philips ftv|lg (tv|ultra hd)/i], ["mic", /\bmic|microphone/i], ["cable", /digital output|spdif|optical|cable/i], ["monitor", /nvidia|high definition audio device|amd|display|hdmi/i]];
+const kindOf = n => lookOf(n).icon || (KINDS.find(([, re]) => re.test(n || "")) || ["speaker"])[0];
+const devIcon = n => `<span class="dv">${ICONS[n ? kindOf(n) : "auto"]}</span>`;
 
 // ---- talking to open-sonar ----
 let seq = 0, lastAction = 0; // a poll that started before the user's last change is stale
@@ -464,16 +516,64 @@ const OPENS = CSS.supports("selector(:open)"); // an open list has the focus its
 const isOpen = el => OPENS && el.matches(":open");
 const free = el => !touching.has(el) && !isOpen(el);
 // A small dialog. With `value` it asks for a text; without, for a yes. Null = cancelled.
-function ask(title, { text = "", value, ok = "OK" } = {}) {
+// `code` shows a text to copy, or an empty field to paste one.
+function ask(title, { text = "", value, ok = "OK", code, html = "" } = {}) {
   return new Promise(done => {
     const d = document.createElement("dialog");
-    d.innerHTML = `<form method="dialog"><b>${esc(title)}</b>${text ? `<p>${esc(text)}</p>` : ""}${value === undefined ? "" : `<input value="${esc(value)}" aria-label="${esc(title)}" spellcheck="false">`}
+    d.innerHTML = `<form method="dialog"><b>${esc(title)}</b>${text ? `<p>${esc(text)}</p>` : ""}${html}${code === undefined ? "" : `<textarea spellcheck="false" aria-label="${esc(title)}" ${code ? "readonly" : ""}>${esc(code)}</textarea>`}${value === undefined ? "" : `<input value="${esc(value)}" aria-label="${esc(title)}" spellcheck="false">`}
       <div><button type="button">Cancel</button><button class="go" value="ok">${esc(ok)}</button></div></form>`;
-    const input = d.querySelector("input");
+    const input = d.querySelector("input, textarea");
     d.querySelector("[type=button]").onclick = () => d.close();
     d.onclose = () => { d.remove(); done(d.returnValue !== "ok" ? null : input ? input.value.trim() || null : true); };
     document.body.append(d); d.showModal(); if (input) input.select();
   });
+}
+// ---- share codes: a theme or a preset as text. Nothing is uploaded. ----
+const CODE = "OPENSONAR1-";
+async function squeeze(bytes, how) { // "deflate-raw" both ways, at most 64 KB out
+  const r = new Blob([bytes]).stream().pipeThrough(how).getReader(), parts = []; let n = 0;
+  for (;;) { const { done, value } = await r.read(); if (done) break; parts.push(value); if ((n += value.length) > 65536) throw 0; }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+async function toCode(o) {
+  const b = await squeeze(new TextEncoder().encode(JSON.stringify(o)), new CompressionStream("deflate-raw"));
+  return CODE + btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function fromCode(text, kind) {
+  try {
+    const t = text.replace(/\s+/g, ""), i = t.indexOf(CODE); if (i < 0) return null;
+    const b = Uint8Array.from(atob(t.slice(i + CODE.length).replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+    const o = JSON.parse(new TextDecoder().decode(await squeeze(b, new DecompressionStream("deflate-raw"))));
+    return o && o.kind === kind ? o : null;
+  } catch { return null; }
+}
+async function shareCode(o, name) {
+  const code = await toCode(o);
+  const copied = await navigator.clipboard.writeText(code).then(() => true, () => false);
+  await ask(`Share "${name}"`, { text: copied ? "Copied. Send it to anyone with open-sonar; they paste it to get the same." : "Copy this and send it to anyone with open-sonar.", code, ok: "Done" });
+}
+// Ask for a code; null when cancelled or wrong (which is said).
+async function askCode(kind, title) {
+  const text = await ask(title, { text: "Paste the code you got.", code: "", ok: "Next" });
+  if (!text || text === true) return null;
+  const o = await fromCode(text, kind);
+  if (!o) say(`This is not a code for a ${kind}, or a part of it is missing.`);
+  return o;
+}
+const num = (v, lo, hi, or) => typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : or;
+async function presetFromCode(ch) {
+  const o = await askCode("preset", "Add a preset"); if (!o) return;
+  if ((o.mic === true) !== (ch === "mic")) return say(o.mic ? "This preset is for the mic." : "This preset is for sound, not for the mic.");
+  const eq = (Array.isArray(o.eq) ? o.eq : []).slice(0, 10).map(b => ({ enabled: !!b.enabled, type: String(b.type), frequency: num(b.frequency, 20, 20000, 1000), gain: num(b.gain, -24, 24, 0), q: num(b.q, .1, 10, 1) }));
+  const name = await ask("Add this preset?", { html: curveSvg({ ...o, eq }), value: String(o.name || "Shared preset").slice(0, 60), ok: "Add and use" }); if (!name) return;
+  const from = (P[ch] || [])[0]; if (!from) return say("This channel has no preset to start from.");
+  const made = await api("POST", `/api/v1/profiles/${ch}`, { from: from.id, name }); if (!made) return;
+  const body = { enabled: true, gain: num(o.gain, -24, 24, 0), eq };
+  for (const x of ["bass", "treble", "voiceClarity"]) body[x] = num(o[x], -12, 12, 0);
+  for (const x of ["noiseGate", "noiseReduction", "noiseCancelling", "impactNoiseReduction", "volumeStabilizer"]) if (x in made || o[x]) body[x] = { enabled: !!(o[x] && o[x].enabled), value: num(o[x] && o[x].value, -90, 1, x === "noiseGate" ? -50 : .5) };
+  body.smartVolume = { enabled: !!(o.smartVolume && o.smartVolume.enabled), loudness: ["quiet", "balanced", "loud"].includes(o.smartVolume && o.smartVolume.loudness) ? o.smartVolume.loudness : "balanced" };
+  await api("PUT", `/api/v1/profiles/${ch}/${encodeURIComponent(made.id)}`, body);
+  P[ch] = null; await cards[ch].choose(made.id); openEditor(ch);
 }
 // Replace a select's options only when they actually change, and only when it is not in use.
 function setOptions(sel, html, value) {
@@ -501,13 +601,6 @@ function deviceOptions(list, current) {
   list = list.filter(d => !d.internal || d.id === current);
   return `<option value="">Windows default</option>` + list.map(d => `<option value="${esc(d.id)}">${esc(shortName(d.name))}</option>`).join("");
 }
-// Own profiles first, then presets.
-function profileOptions(list) {
-  const opt = p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`;
-  const mine = list.filter(p => !p.preset), presets = list.filter(p => p.preset);
-  return (mine.length ? `<optgroup label="Mine">${mine.map(opt).join("")}</optgroup>` : "") + `<optgroup label="Presets">${presets.map(opt).join("")}</optgroup>`;
-}
-
 // A slider whose track is filled up to its value.
 function paint(r) { r.style.setProperty("--v", r.value + "%"); }
 function setFill(r, v) { setRange(r, v); paint(r); }
@@ -526,6 +619,16 @@ const ICONS = {
   soundOff: svg('<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/>'),
   none: svg('<circle cx="12" cy="12" r="8"/><path d="M8.500 12h7"/>'),
   keyboard: svg('<rect x="2.500" y="6" width="19" height="12" rx="2.500"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>'),
+  auto: svg('<rect x="3" y="4" width="8" height="7" rx="1"/><rect x="13" y="4" width="8" height="7" rx="1"/><rect x="3" y="13" width="8" height="7" rx="1"/><rect x="13" y="13" width="8" height="7" rx="1"/>'),
+  headphones: svg('<path d="M4 16v-4a8 8 0 0 1 16 0v4"/><path d="M4 14h2.500v6H5a1 1 0 0 1-1-1zM20 14h-2.500v6H19a1 1 0 0 0 1-1z"/>'),
+  earbuds: svg('<path d="M9.500 5A3.500 3.500 0 1 0 6 8.500V18a1.700 1.700 0 0 0 3.400 0zM14.500 5A3.500 3.500 0 1 1 18 8.500V18a1.700 1.700 0 0 1-3.400 0z"/>'),
+  speaker: svg('<rect x="6" y="3" width="12" height="18" rx="2.500"/><circle cx="12" cy="14.500" r="3.500"/><path d="M12 7h.01"/>'),
+  soundbar: svg('<rect x="2.500" y="9" width="19" height="6" rx="2"/><path d="M6.500 12h.01M10 12h4M17.500 12h.01"/>'),
+  monitor: svg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/>'),
+  tv: svg('<rect x="2.500" y="6.500" width="19" height="12" rx="2"/><path d="M8 2.500l4 4 4-4M7 21.500h10"/>'),
+  laptop: svg('<rect x="5" y="5" width="14" height="10" rx="1.500"/><path d="M2.500 19h19"/>'),
+  webcam: svg('<circle cx="12" cy="10" r="6.500"/><circle cx="12" cy="10" r="2.200"/><path d="M7.500 20.500h9"/>'),
+  cable: svg('<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/>'),
   headset: svg('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.500" height="6" rx="1.500"/><rect x="16.500" y="14" width="4.500" height="6" rx="1.500"/>'),
 };
 const NONE = { id: "none", label: "No channel" }; // apps open-sonar leaves alone
@@ -579,8 +682,11 @@ function details(c, k, { out, mic, none, who }) {
   const p = k.panel = document.createElement("div"), q = s => p.querySelector(s);
   p.innerHTML = who("div") + (none ? `<span class="note">open-sonar leaves these apps alone. Drag one to a channel, or choose it here.</span>` : `
     <h4>${mic ? "Listens to" : "Plays on"}</h4><div class="devs"></div><span class="miss"></span>
-    <h4>${mic ? "Voice sound" : "Sound"}</h4><div class="line"><select class="profSel" aria-label="Sound for ${esc(c.label)}"></select><button class="editEq">Edit EQ</button></div>
-    <div class="eqslot"></div><span class="note eqOff">Sounds are turned off. <button>Turn on</button></span>
+    <h4>${mic ? "Voice preset" : "Preset"}</h4><div class="line"><div class="pick"><button aria-haspopup="listbox" aria-label="Preset for ${esc(c.label)}"><span></span></button></div><button class="editEq">Edit EQ</button></div>
+    <div class="eqslot"></div><span class="note eqOff">Presets and sound effects are turned off. <button>Turn on</button></span>
+    ${out ? `<h4>Sound effects</h4>
+      <label class="extra" title="For headphones: sound comes from around you instead of from inside your head"><b>Spatial audio <input type="checkbox" class="tg small spat" style="vertical-align:-5px;margin-left:8px"></b><input type="range" class="wide" min="0" max="100" step="5" aria-label="How wide"><span class="wideOut"></span></label>
+      <label class="extra" title="Louder than 100%. Loud peaks are held back, so it does not crackle."><b>Volume boost</b><input type="range" class="boost" min="0" max="12" step="1" aria-label="Volume boost in dB"><span class="boostOut"></span></label><span class="note spatNote"></span>` : ""}
     ${mic ? `<h4>How you sound</h4><div class="line"><button class="micTest" title="Shows your mic next to what apps hear">Test mic</button>
       <label title="Plays your mic the way others hear it, on the Chat channel's device"><input type="checkbox" class="monOn"> Hear myself</label><input type="range" class="monLevel" min="0" max="100" style="width:90px" aria-label="How loud you hear yourself"></div>
       <div class="mt" hidden><div>Your mic <div class="lv"><i id="mtRaw"></i></div></div><div>What apps hear <div class="lv"><i id="mtOut"></i></div></div></div>
@@ -593,7 +699,7 @@ function details(c, k, { out, mic, none, who }) {
   $("side").appendChild(p);
   k.open = q(".open"); k.noApps = q(".noApps"); k.saved = q(".saved"); k.savedBox = q(".savedBox");
   if (none) return;
-  Object.assign(k, { devs: q(".devs"), miss: q(".miss"), profSel: q(".profSel"), edit: q(".editEq"), eqslot: q(".eqslot"), eqOff: q(".eqOff"), fb: q(".fb"), pin: q(".pin"), sideSub: q("small") });
+  Object.assign(k, { devs: q(".devs"), miss: q(".miss"), pick: q(".pick"), edit: q(".editEq"), eqslot: q(".eqslot"), eqOff: q(".eqOff"), fb: q(".fb"), pin: q(".pin"), sideSub: q("small") });
   const put = body => act("PUT", `/api/v1/channels/${c.id}`, body);
   k.devs.onclick = e => { const b = e.target.closest("button"); if (b && !b.classList.contains("on")) put({ device: b.dataset.dev || null }); };
   guard(k.fb).onchange = () => put({ fallback: k.fb.value || null });
@@ -601,17 +707,21 @@ function details(c, k, { out, mic, none, who }) {
   // Device key the way the server stores it: the active device, or "default" for Windows default.
   const devKey = () => { const ch = S.channels.find(x => x.id === c.id); return ch.activeDevice || "default"; };
   const pinned = () => S.channels.find(x => x.id === c.id).deviceProfiles[devKey()];
-  guard(k.pin).onchange = () => act("PUT", `/api/v1/channels/${c.id}/device-profile`, { device: devKey(), profile: k.pin.checked ? k.profSel.value : null });
+  guard(k.pin).onchange = () => act("PUT", `/api/v1/channels/${c.id}/device-profile`, { device: devKey(), profile: k.pin.checked ? S.channels.find(x => x.id === c.id).profile.id : null });
   // A profile remembered for the current device is changed in place; otherwise the channel's own.
   k.choose = async id => {
     if (pinned()) await act("PUT", `/api/v1/channels/${c.id}/device-profile`, { device: devKey(), profile: id });
     else await act("PUT", `/api/v1/profiles/${c.id}/selected`, { id });
     await poll();
   };
-  guard(k.profSel).onchange = async () => {
-    await k.choose(k.profSel.value);
-    if (editing === c.id) openEditor(c.id);
-  };
+  presetPicker(c.id, k);
+  if (out) {
+    k.spat = q(".spat"); k.wide = q(".wide"); k.boost = q(".boost"); k.wideOut = q(".wideOut"); k.boostOut = q(".boostOut"); k.spatNote = q(".spatNote");
+    guard(k.spat).onchange = () => put({ spatial: k.spat.checked });
+    const width = throttled(v => put({ width: v })), boost = throttled(v => put({ boost: v }));
+    guard(k.wide).oninput = () => { setText(k.wideOut, wideName(+k.wide.value)); width(+k.wide.value); };
+    guard(k.boost).oninput = () => { setText(k.boostOut, `+${k.boost.value} dB`); boost(+k.boost.value); };
+  }
   k.edit.onclick = () => editing === c.id ? closeEditor() : openEditor(c.id);
   if (mic) {
     k.monOn = q(".monOn"); k.monLevel = q(".monLevel"); k.status = q(".micStatus"); k.echo = q(".echo");
@@ -621,6 +731,42 @@ function details(c, k, { out, mic, none, who }) {
     guard(k.monLevel).oninput = () => send(k.monLevel.value / 100);
     mt.onclick = () => { micTest = !micTest; mt.classList.toggle("on", micTest); setText(mt, micTest ? "Stop test" : "Test mic"); q(".mt").hidden = !micTest; };
   }
+}
+const wideName = v => v < 25 ? "focused" : v < 60 ? "natural" : v < 85 ? "wide" : "very wide";
+// The presets of a channel: a button that opens a search field over the list.
+function presetPicker(ch, k) {
+  const btn = k.pick.querySelector("button"); let pop = null;
+  const close = () => { if (pop) { pop.remove(); pop = null; btn.setAttribute("aria-expanded", false); } };
+  const open = () => {
+    const cur = (S.channels.find(x => x.id === ch).profile || {}).id;
+    pop = document.createElement("div"); pop.className = "pop";
+    pop.innerHTML = `<input type="search" placeholder="Search ${(P[ch] || []).length} presets" aria-label="Search presets" spellcheck="false"><div class="list" role="listbox"></div>`;
+    k.pick.append(pop); btn.setAttribute("aria-expanded", true);
+    const input = pop.firstChild, list = pop.lastChild; let at = -1;
+    const draw = () => {
+      const words = input.value.toLowerCase().split(/\s+/).filter(Boolean), hit = p => words.every(w => p.name.toLowerCase().includes(w));
+      const row = p => `<button role="option" data-id="${esc(p.id)}" class="${p.id === cur ? "on" : ""}" aria-selected="${p.id === cur}">${esc(p.name)}</button>`;
+      const group = (title, l) => l.length ? `<small>${title}</small>${l.map(row).join("")}` : "";
+      const all = (P[ch] || []).filter(hit);
+      list.innerHTML = group("Mine", all.filter(p => !p.preset)) + group("Ready-made", all.filter(p => p.preset)) || `<small>Nothing found</small>`;
+      list.innerHTML += words.length ? "" : `<small>Share</small><button data-code>Add from a share code…</button>`;
+      at = words.length ? 0 : -1; mark();
+    };
+    const rows = () => [...list.querySelectorAll("button")];
+    const mark = () => rows().forEach((b, i) => { b.classList.toggle("at", i === at); if (i === at) b.scrollIntoView({ block: "nearest" }); });
+    const choose = async b => { close(); btn.focus(); if (b.dataset.code !== undefined) return presetFromCode(ch); const again = editing === ch; await k.choose(b.dataset.id); if (again) openEditor(ch); };
+    input.oninput = draw;
+    pop.onkeydown = e => {
+      if (e.key === "Escape") { e.stopPropagation(); close(); btn.focus(); }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); at = Math.max(0, Math.min(rows().length - 1, at + (e.key === "ArrowDown" ? 1 : -1))); mark(); }
+      if (e.key === "Enter" && e.target === input && rows()[at]) { e.preventDefault(); choose(rows()[at]); }
+    };
+    list.onclick = e => { const b = e.target.closest("button"); if (b) choose(b); };
+    draw(); const on = list.querySelector(".on"); if (on) list.scrollTop = on.offsetTop - 120;
+    input.focus();
+  };
+  btn.onclick = () => pop ? close() : open();
+  document.addEventListener("pointerdown", e => { if (pop && !k.pick.contains(e.target)) close(); });
 }
 function renderChannels() {
   for (const c of S.channels) {
@@ -636,29 +782,36 @@ function renderChannels() {
     const devs = mic ? S.inputs : S.outputs;
     const active = devs.find(d => d.id === c.activeDevice), activeName = active ? shortName(active.name) : "Windows default";
     const headMuted = mic && S.headset && S.headset.connected && S.headset.micMuted;
-    setText(k.sub, headMuted ? "Muted on the headset" : activeName);
+    setHTML(k.sub, headMuted ? "Muted on the headset" : `${devIcon(active && active.name)}<span>${esc(activeName)}</span>`);
     k.sub.classList.toggle("bad", !!(headMuted || c.deviceMissing)); k.sub.title = c.deviceMissing ? `The chosen device is missing, using ${activeName}` : k.sub.textContent;
     setText(k.sideSub, c.profile ? c.profile.name : "");
-    const choices = [...devs.filter(d => !d.internal || d.id === c.device).map(d => [d.id, shortName(d.name)]), ["", "Windows default"]];
-    if (c.deviceMissing) choices.unshift([c.device, "Missing device"]);
-    setHTML(k.devs, choices.map(([id, n]) => { const on = id === (c.device || ""); return `<button data-dev="${esc(id)}" class="${on ? "on" : ""}" aria-pressed="${on}" title="${esc(n)}">${esc(n)}</button>`; }).join(""));
+    const choices = [...devs.filter(d => !d.internal || d.id === c.device).map(d => [d.id, shortName(d.name), d.name]), ["", "Windows default"]];
+    if (c.deviceMissing) choices.unshift([c.device, "Missing device", "cable"]);
+    setHTML(k.devs, choices.map(([id, n, full]) => { const on = id === (c.device || ""); return `<button data-dev="${esc(id)}" class="${on ? "on" : ""}" aria-pressed="${on}" title="${esc(n)}">${devIcon(full)}${esc(n)}</button>`; }).join(""));
     setText(k.miss, c.deviceMissing ? `The chosen device is missing, so ${mic ? "this uses" : "it plays on"} ${activeName} for now.` : "");
     setOptions(k.fb, (c.fallback && !devs.some(d => d.id === c.fallback) ? `<option value="${esc(c.fallback)}">(also missing)</option>` : "") + deviceOptions(devs, c.fallback), c.fallback);
     const list = P[c.id] || [];
-    k.profSel.disabled = !list.length; k.edit.disabled = !c.profile;
+    k.pick.firstChild.disabled = !list.length; setText(k.pick.querySelector("span"), c.profile ? c.profile.name : "None");
+    k.edit.disabled = !c.profile;
     setText(k.edit, editing === c.id ? "Done" : "Edit EQ");
     k.eqOff.hidden = S.eq.enabled;
     k.pin.disabled = !c.profile;
     if (free(k.pin)) k.pin.checked = !!c.deviceProfiles[c.activeDevice || "default"];
-    setText(k.pin.nextElementSibling, `Always use this sound on ${activeName}`);
-    setOptions(k.profSel, (c.profile ? "" : `<option value="">None</option>`) + profileOptions(list), c.profile && c.profile.id);
+    setText(k.pin.nextElementSibling, `Always use this preset on ${activeName}`);
+    if (k.spat) {
+      if (free(k.spat)) k.spat.checked = c.spatial;
+      k.wide.disabled = !c.spatial;
+      if (free(k.wide)) { k.wide.value = c.width; setText(k.wideOut, c.spatial ? wideName(c.width) : "off"); }
+      if (free(k.boost)) { k.boost.value = c.boost; setText(k.boostOut, c.boost ? `+${Math.round(c.boost)} dB` : "off"); }
+      setText(k.spatNote, c.id === "game" && c.spatial && S.surround.sinkChannels !== 8 ? "Games send stereo now. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
+    }
     if (!mic) continue;
     if (S.monitor) { if (free(k.monOn)) k.monOn.checked = S.monitor.enabled; setRange(k.monLevel, Math.round(S.monitor.level * 100)); }
     const chat = S.channels.find(x => x.id === "chat"), on = S.outputs.find(d => d.id === (chat.activeDevice || S.windowsDefaults.output));
     const speakers = S.monitor && S.monitor.enabled && on && !/head|ear|buds|airpods/i.test(on.name);
     setText(k.echo, speakers ? `You hear yourself on ${shortName(on.name)} (Chat's device). If those are speakers, the mic picks it up again and echoes: use a headset.` : "");
     const st = S.eq.micStatus || "";
-    setText(k.status, st === "running" ? "Voice sound is on: an app is using your mic." : st.startsWith("idle") ? "Voice sound starts when an app uses your mic." : st ? `Voice sound: ${st}` : "");
+    setText(k.status, st === "running" ? "Voice preset is on: an app is using your mic." : st.startsWith("idle") ? "Voice preset starts when an app uses your mic." : st ? `Voice preset: ${st}` : "");
   }
   card(NONE);
   renderPick();
@@ -795,6 +948,28 @@ function renderApps() {
   setText(cards.none.sub, loose ? `${loose} app${loose > 1 ? "s" : ""}` : "Drop apps here");
 }
 
+// ---- icon and name of each device, in Settings ----
+const ICON_NAMES = { "": "Automatic", headphones: "Headphones", headset: "Headset", earbuds: "Earbuds", speaker: "Speaker", soundbar: "Soundbar", monitor: "Monitor", tv: "TV", laptop: "Laptop", mic: "Microphone", webcam: "Webcam", cable: "Cable" };
+const lookRows = {};
+function renderLooks() {
+  const list = [...S.outputs, ...S.inputs].filter(d => !d.internal), names = new Set(list.map(d => d.name));
+  for (const n in lookRows) if (!names.has(n)) { lookRows[n].el.remove(); delete lookRows[n]; }
+  for (const n of names) {
+    let k = lookRows[n];
+    if (!k) {
+      const el = $("looks").appendChild(document.createElement("div")); el.className = "look"; el.title = n;
+      el.innerHTML = `<span></span><select aria-label="Icon for ${esc(n)}">${Object.entries(ICON_NAMES).map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select><input maxlength="40" spellcheck="false" aria-label="Name for ${esc(n)}">`;
+      k = lookRows[n] = { el, icon: el.firstChild, sel: guard(el.querySelector("select")), name: guard(el.querySelector("input")) };
+      k.sel.onchange = k.name.onchange = () => act("PUT", "/api/v1/device-looks", { device: n, look: { icon: k.sel.value || null, name: k.name.value.trim() || null } });
+    }
+    const look = lookOf(n);
+    setHTML(k.icon, ICONS[kindOf(n)]);
+    if (free(k.sel)) k.sel.value = look.icon || "";
+    if (free(k.name)) k.name.value = look.name || "";
+    k.name.placeholder = shortName(n) + (S.inputs.some(d => d.name === n) ? " (mic)" : "");
+  }
+}
+
 // ---- everything else ----
 function renderTop() {
   const en = $("enabled");
@@ -852,11 +1027,9 @@ function renderTop() {
     setText($("duckDbOut"), `−${Math.round(S.ducking.amountDb)} dB`);
     setText($("duckNow"), S.ducking.active ? "Lower right now." : "");
   }
-  if (S.surround) {
-    if (free($("surroundOn"))) $("surroundOn").checked = S.surround.enabled;
-    setText($("surroundNote"), !S.surround.enabled ? "" : S.surround.sinkChannels === 8 ? `7.1 on for ${S.surround.apps} Game app(s) (needs EQ on; apps switch when they restart their sound).`
-      : "Waiting for Windows: set Steam Streaming Speakers to 7.1 (Sound settings › More sound settings › Playback › Steam Streaming Speakers › Configure › 7.1 Surround).");
-  }
+  if (free($("shortcutLights"))) $("shortcutLights").checked = !!S.shortcutLights;
+  if (free($("look"))) $("look").value = localStorage.look || "";
+  renderLooks();
   const eqOpts = `<option value="">Pick a profile…</option>` + ["game", "chat", "media", "aux"].flatMap(ch => (P[ch] || []).filter(p => !p.preset).map(p => `<option value="${ch}/${esc(p.id)}">${cap(ch)}: ${esc(p.name)}</option>`)).join("");
   setOptions($("hsEqProfile"), eqOpts, free($("hsEqProfile")) ? $("hsEqProfile").value : undefined);
   if (S.hotkeys) {
@@ -893,14 +1066,14 @@ const TRIALS = [
   { id: "hotkeys", title: "Hotkeys", how: "Ctrl+Alt+M mic mute, Ctrl+Alt+Up/Down Game, Ctrl+Alt+PgUp/PgDn Media, Ctrl+Alt+O switch Game+Media between Nova 7 and TV.", on: () => S.hotkeys && S.hotkeys.enabled, set: v => act("PUT", "/api/v1/hotkeys", { enabled: v }) },
   { id: "notifications", title: "Notifications", how: "Turn the headset off and on: a notification should appear each time.", on: () => S.notifications, set: v => act("PUT", "/api/v1/notifications", { enabled: v }) },
   { id: "fallback", title: "TV off → headset", how: "Mixer › Media › More options: if the device is missing, use the Nova 7. Then, play on the TV, turn the TV off: sound moves to the headset, and back when the TV is on." },
-  { id: "devicePin", title: "Profile per device", how: "On Media while on the TV, pick a sound and tick 'Always use this sound' (More options). Switch to the Nova 7: its own profile comes back." },
+  { id: "devicePin", title: "Profile per device", how: "On Media while on the TV, pick a preset and tick 'Always use this preset' (More options). Switch to the Nova 7: its own profile comes back." },
   { id: "headsetSettings", title: "Headset settings", how: "Change sidetone / mic light / auto-off in My gear; turn the headset off and on: they stay." },
   { id: "onboardEq", title: "Headset onboard EQ", how: "My gear › headset › Onboard EQ: write a strong profile (e.g. lots of bass), listen, then Flat." },
   { id: "keyColor", title: "Keyboard colors", how: "Quit GG. My gear › your keyboard: pick a color for all keys, then press WASD and pick another." },
   { id: "keyActuation", title: "Key actuation", how: "Quit GG. My gear › Actuation: set A to 3.6 mm and S to 0.4 mm. A should need almost a full press, S a light touch. Then set both back to 1.8." },
   { id: "mirrorMute", title: "Headset mute button", how: "Press the mute button on the headset: the Mic row should turn red.", on: () => S.mirrorHeadsetMute, set: v => act("PUT", "/api/v1/mirror-headset-mute", { enabled: v }) },
   { id: "defaults", title: "System sounds", how: "Windows sounds and apps without a channel should play in the headset; calls use Chat's device." },
-  { id: "surround", title: "Virtual 7.1", how: "Set Steam Streaming Speakers to 7.1 in Windows (Configure), turn this on, restart the game's sound, listen for left/right placement.", on: () => S.surround && S.surround.enabled, set: v => act("PUT", "/api/v1/surround", { enabled: v }) },
+  { id: "surround", title: "Virtual 7.1", how: "Set Steam Streaming Speakers to 7.1 in Windows (Configure), turn this on, restart the game's sound, listen for left/right placement.", on: () => S.channels.find(c => c.id === "game").spatial, set: v => act("PUT", "/api/v1/channels/game", { spatial: v }) },
   { id: "impactNoise", title: "Click / bump reduction", how: "Turn on impact noise reduction in your mic profile; type on the keyboard during Mic test: clicks should be much quieter." },
   { id: "crashRecovery", title: "Crash recovery", how: "In PowerShell: Stop-Process -Name open-sonar (the mixer, not the watchdog). It should come back within a few seconds." },
   { id: "reboot", title: "After a reboot", how: "Restart Windows: open-sonar starts by itself and routing is still on." },
@@ -1133,19 +1306,23 @@ function gearCard(d) {
         <label title="How far a key goes down before it types">Press depth <output></output><input type="range" min="0.1" max="4" step="0.1" data-g="mm"></label>
         <button data-g="def">Back to 1.8 mm</button></div></section>
       <section data-for="screen"><h3><button data-mode="screen">Screen</button></h3><div class="body">
-        <select data-s="mode" aria-label="What the screen shows"><option value="off">Keyboard's own</option><option value="live">Live info</option><option value="picture">Picture or GIF</option></select>
+        <select data-s="mode" aria-label="What the screen shows"><option value="off">Keyboard's own</option><option value="live">Live info</option><option value="picture">Picture or GIF</option><option value="pet">Pet</option></select>
         <div class="body" style="padding:0" data-s="look">
           <label>Font <select data-set="font"><option value="clean">Clean</option><option value="tech">Tech</option><option value="mono">Mono</option></select></label>
           <label title="Small items share a page. What is playing and PC load always get their own.">Items per page <select data-set="perPage"><option>1</option><option>2</option><option>3</option></select></label>
           <label>Next page after <select data-set="pageSecs">${[3, 5, 10, 20, 30].map(n => `<option value="${n}">${n} s</option>`).join("")}</select></label>
           <label class="check"><input type="checkbox" data-set="volume"> Show volume changes</label>
           <label class="check"><input type="checkbox" data-set="invert"> Black on white</label></div>
+        <label class="check" data-s="petinfo"><input type="checkbox" data-set="petInfo"> Clock and typing speed beside it</label>
         <label data-s="idle" title="Saves the screen while you are away from the keyboard and mouse">Turn dark after <select data-set="idleMins">${[0, 2, 5, 10, 30].map(n => `<option value="${n}">${n ? n + " min" : "never"}</option>`).join("")}</select></label>
         <span class="note" data-s="note"></span></div></section></div>
     <div><div class="scr" data-s="panel"><canvas width="128" height="40" data-s="view" role="img" aria-label="What the keyboard's screen shows"></canvas>
       <div data-s="live"><h4>Click to add. The numbers are the order.</h4>
         <div class="picks">${SCREEN_ITEMS.map(([k, t, eg]) => `<button data-item="${k}"><b>${t}</b><span class="note">${eg}</span><i></i></button>`).join("")}</div>
         <input type="text" maxlength="40" data-s="text" placeholder="Your text" aria-label="Your text"></div>
+      <div data-s="pet"><h4>Pick a pet. It types along with you and falls asleep after a minute.</h4><div class="picks shots" data-s="pets"></div>
+        <div class="line" style="margin-top:12px"><button data-s="petadd">Import a pet…</button><input type="file" accept="image/*,.webp" data-s="petfile" hidden><span class="note">A picture, a GIF, or a Codex pet: its spritesheet.webp is in the folder .codex\\pets\\name in your user folder.</span></div>
+        <div data-s="petmaker" class="petmaker" hidden></div></div>
       <div data-s="picture"><div class="line"><button data-s="choose">Use your own picture or GIF…</button><input type="file" accept="image/*" data-s="file" hidden>
         <label data-s="tune">Brighter <input type="range" min="5" max="95" step="5" value="50" data-s="level" aria-label="How much of the picture is lit"></label>
         <label data-s="tune"><input type="checkbox" data-s="dots"> Dots for shades</label>
@@ -1235,7 +1412,7 @@ function gearCard(d) {
     maker.innerHTML = `<div class="line"><input type="text" maxlength="40" value="${esc(t.name)}" placeholder="Name your theme" aria-label="Theme name"><select aria-label="How the colors lie on the keys">${HOWS.map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select></div>
       <div class="line">${t.how === "keys" ? "Saves the color of every key as it is now." : t.colors.map((c, i) => `<label><input type="color" value="#${c}" data-i="${i}" aria-label="Color ${i + 1}">${t.how === "caps" ? ["Letters", "Others", "Accents"][i] : ""}</label>`).join("") + (t.how === "caps" ? "" : `<button data-m="more" ${t.colors.length > 5 ? "disabled" : ""}>+ Color</button><button data-m="less" ${t.colors.length < 3 ? "disabled" : ""}>− Color</button>`)}</div>
       <div class="strip"></div>
-      <div class="line"><button class="go" data-m="save">Save and use</button><button data-m="cancel">Cancel</button>${t.old ? `<button data-m="delete" style="margin-left:auto">Delete theme</button>` : ""}</div>`;
+      <div class="line"><button class="go" data-m="save">Save and use</button><button data-m="cancel">Cancel</button>${t.old ? `<button data-m="share">Share</button>` : ""}${t.old ? `<button data-m="delete" style="margin-left:auto">Delete theme</button>` : ""}</div>`;
     const strip = () => { maker.querySelector(".strip").style.background = stripOf(t); };
     strip(); maker.querySelector("select").value = t.how;
     maker.querySelector("[type=text]").oninput = e => { t.name = e.target.value; };
@@ -1251,6 +1428,7 @@ function gearCard(d) {
       if (m === "more") t.colors.push(t.colors.at(-1));
       if (m === "less") t.colors.pop();
       if (m === "cancel") g.edit = null;
+      if (m === "share") return shareCode({ kind: "theme", name: t.name, how: t.how, ...(t.how === "keys" ? { keys: t.keys } : { colors: t.colors }) }, t.name);
       if (m === "delete") { if (!await ask(`Delete the theme "${t.old}"?`, { text: "Keyboards that use its colors keep them.", ok: "Delete" })) return; if (!await themeSend("DELETE", t.old)) return; g.edit = null; }
       if (m === "save") {
         if (!t.name.trim()) return maker.querySelector("[type=text]").focus();
@@ -1260,8 +1438,16 @@ function gearCard(d) {
       drawMaker();
     });
   };
-  q("[data-g=mine]").onclick = e => {
+  q("[data-g=mine]").onclick = async e => {
     const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.code !== undefined) { // opens like a new theme: the keys above show it before it is saved
+      const o = await askCode("theme", "Add a theme"); if (!o) return;
+      const hex = c => typeof c === "string" && /^[0-9a-f]{6}$/i.test(c), how = HOWS.some(h => h[0] === o.how) ? o.how : "right";
+      const keys = Object.fromEntries(Object.entries(o.keys || {}).filter(([k, c]) => /^\d{1,3}$/.test(k) && +k < 256 && hex(c))), colors = (Array.isArray(o.colors) ? o.colors : []).filter(hex).slice(0, 6);
+      if (how === "keys" ? !Object.keys(keys).length : colors.length < 2) return say("This code has no colors in it.");
+      let name = String(o.name || "Shared theme").slice(0, 34); while (gearData.themes.some(t => t.name.toLowerCase() === name.toLowerCase())) name += " 2";
+      g.edit = { name, how, colors: colors.length ? colors : ["ff2d87", "2d6bff"], keys }; drawMaker(); return maker.scrollIntoView({ block: "nearest" });
+    }
     const t = gearData.themes[b.dataset.mine ?? b.dataset.edit];
     if (b.dataset.mine) return preset("light", "colors", g.colorsOf(t));
     g.edit = t ? { ...structuredClone(t), old: t.name } : { name: "", how: "right", colors: ["ff2d87", "7a3cff", "2d6bff"], keys: {} };
@@ -1282,9 +1468,53 @@ function gearCard(d) {
   s("mode").onchange = e => {
     const mode = e.target.value; e.target.blur();
     if (mode === "picture" && !now().screen.frames) return useAnim(0); // nothing to show yet
+    if (mode === "pet") return usePet(now().screen.pet || PETS[0][0]);
     sendScreen({ mode });
   };
   g.el.querySelectorAll("[data-anim]").forEach(b => b.onclick = () => useAnim(+b.dataset.anim));
+  // Pets: the built-in ones are drawn here and stored when first used; imported ones are the user's.
+  const pets = () => [...builtInPets(), ...(g.pets || []).filter(p => !PETS.some(b => b[0] === p.name))];
+  const loadPets = async () => { g.pets = await api("GET", "/api/v1/pets") || []; drawPets(); };
+  const usePet = async name => {
+    const p = pets().find(p => p.name === name) || pets()[0];
+    if (!(g.pets || []).some(x => x.name === p.name)) { const j = await api("PUT", `/api/v1/pets/${encodeURIComponent(p.name)}`, { idle: p.idle, typing: p.typing, sleep: p.sleep }); if (!j) return; g.pets = j; }
+    await sendScreen({ mode: "pet", pet: p.name });
+  };
+  const drawPets = () => {
+    s("pets").innerHTML = pets().map((p, i) => `<div class="mine"><button data-pet="${i}"><canvas width="128" height="40"></canvas><b>${esc(p.name)}</b></button>${i >= PETS.length ? `<button class="edit" data-nopet="${i}" aria-label="Delete ${esc(p.name)}">Delete</button>` : ""}</div>`).join("");
+    renderGear();
+  };
+  g.showPets = () => { if (!g.pets && !g.petsAsked) { g.petsAsked = true; loadPets(); } g.el.querySelectorAll("[data-pet]").forEach(b => b.classList.toggle("on", pets()[b.dataset.pet].name === now().screen.pet)); };
+  s("pets").onclick = async e => {
+    const use = e.target.closest("[data-pet]"), del = e.target.closest("[data-nopet]");
+    if (use) usePet(pets()[use.dataset.pet].name);
+    if (del) { const p = pets()[del.dataset.nopet]; if (await ask(`Delete ${p.name}?`, { ok: "Delete" })) { const j = await api("DELETE", `/api/v1/pets/${encodeURIComponent(p.name)}`); if (j) { g.pets = j; if (now().screen.pet === p.name) usePet(PETS[0][0]); drawPets(); } } }
+  };
+  s("petadd").onclick = () => s("petfile").click();
+  s("petfile").onchange = async e => {
+    const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+    const read = await readPet(file).catch(() => null); if (!read) return say("This file could not be read as a picture.");
+    const box = s("petmaker"), rows = read.rows, pickRow = (m, r) => rows ? `<select data-row="${m}" aria-label="Pictures for ${m}">${rows.map((x, i) => x.length ? `<option value="${i}" ${i === r ? "selected" : ""}>${SHEET_ROWS[i] || `Row ${i + 1}`}</option>` : "").join("")}</select>` : "";
+    box.hidden = false;
+    box.innerHTML = `<div class="line"><input type="text" maxlength="30" value="${esc(file.name.replace(/\.\w+$/, "").replace(/^spritesheet$/i, ""))}" placeholder="Name your pet" aria-label="Pet name"></div>
+      <div class="shots">${[["idle", "Idle", 0], ["typing", "Typing", 7], ["sleep", "Asleep", 6]].map(([m, n, r]) => `<div><canvas width="128" height="40" data-mood="${m}"></canvas>${n} ${pickRow(m, r)}</div>`).join("")}</div>
+      <div class="line"><label>Brighter <input type="range" min="5" max="95" step="5" value="60" data-m="level" aria-label="How much of the picture is lit"></label><label><input type="checkbox" data-m="dots"> Dots for shades</label><label><input type="checkbox" data-m="invert"> Swap black and white</label></div>
+      <div class="line"><button class="go" data-m="save">Save and use</button><button data-m="cancel">Cancel</button></div>`;
+    const m = n => box.querySelector(`[data-m=${n}]`); let bits = {}, tick = 0;
+    const make = () => { for (const k of ["idle", "typing", "sleep"]) bits[k] = (rows ? rows[box.querySelector(`[data-row=${k}]`).value] : read.frames[k]).slice(0, 12).map(f => toBits(f, +m("level").value, m("invert").checked, m("dots").checked)); };
+    make(); box.oninput = box.onchange = make;
+    clearInterval(g.petTimer); g.petTimer = setInterval(() => { tick++; box.querySelectorAll("canvas").forEach(c => { const l = bits[c.dataset.mood].length ? bits[c.dataset.mood] : bits.idle; drawBits(c, l[tick % l.length]); }); }, 200);
+    const done = () => { clearInterval(g.petTimer); box.hidden = true; box.innerHTML = ""; };
+    m("cancel").onclick = done;
+    m("save").onclick = async () => {
+      const name = box.querySelector("[type=text]").value.trim(); if (!name) return box.querySelector("[type=text]").focus();
+      if (PETS.some(p => p[0] === name)) return say("There is already a pet with this name.");
+      const j = await api("PUT", `/api/v1/pets/${encodeURIComponent(name)}`, bits); if (!j) return;
+      g.pets = j; done(); await usePet(name); drawPets();
+    };
+    box.querySelector("[type=text]").focus();
+  };
+  setInterval(() => { if (document.hidden || !s("pet").offsetParent) return; g.el.querySelectorAll("[data-pet]").forEach(b => { const p = pets()[b.dataset.pet]; if (p) drawBits(b.firstChild, p.idle[Math.floor(performance.now() / 400) % p.idle.length]); }); }, 200);
   // Community GIFs: fetched by open-sonar when the list is opened, two at a time.
   s("community").ontoggle = async () => {
     if (!s("community").open || g.gifs) return;
@@ -1373,6 +1603,71 @@ async function readPicture(file, fill) {
   const img = await createImageBitmap(file);
   return { delay: 100, frames: [gray(img, img.width, img.height)] };
 }
+// ---- pets: a figure in the middle 64 pixels, with pictures for idle, typing and sleep ----
+const eyes = (c, x, y, gap, shut) => { c.fillStyle = "#000"; for (const s of [-1, 1]) shut ? c.fillRect(x + s * gap - 2, y + 1, 5, 1) : c.fillRect(x + s * gap - 1, y - 1, 3, 4); };
+const zz = (c, x, i) => { c.fillStyle = "#fff"; c.font = "bold 9px sans-serif"; c.fillText("z", x, 14 - i * 3); if (i) c.fillText("z", x + 6, 7); };
+const PETS = [
+  ["Desk cat", (c, mood, i) => {
+    const down = mood === "typing" ? i % 2 : -1, y = mood === "sleep" ? 5 : mood === "idle" ? i % 2 : 0;
+    c.beginPath(); c.ellipse(64, 38, 22, 15 - y, 0, 0, TAU); c.fill(); c.beginPath(); c.ellipse(64, 18 + y, 16, 12, 0, 0, TAU); c.fill();
+    for (const s of [-1, 1]) { c.beginPath(); c.moveTo(64 + s * 4, 9 + y); c.lineTo(64 + s * 14, 0 + y); c.lineTo(64 + s * 15, 14 + y); c.fill(); }
+    eyes(c, 64, 17 + y, 7, mood === "sleep" || (mood === "idle" && i === 3)); c.fillRect(63, 22 + y, 3, 2);
+    for (const s of [0, 1]) { const hit = down === s; c.fillStyle = "#000"; c.beginPath(); c.arc(50 + s * 28, hit ? 33 : 27, 7, 0, TAU); c.fill(); c.fillStyle = "#fff"; c.beginPath(); c.arc(50 + s * 28, hit ? 33 : 27, 5, 0, TAU); c.fill(); }
+    c.fillStyle = "#000"; c.fillRect(32, 36, 64, 4); c.fillStyle = "#fff"; c.fillRect(34, 38, 60, 1); if (mood === "sleep") zz(c, 84, i % 2);
+  }],
+  ["Glitch bot", (c, mood, i) => {
+    const y = mood === "idle" ? i % 2 : mood === "typing" ? -(i % 2) : 3;
+    c.fillRect(62, 1 + y, 4, 5); c.beginPath(); c.roundRect(44, 6 + y, 40, 22, 6); c.fill(); c.fillStyle = "#000"; c.beginPath(); c.roundRect(48, 10 + y, 32, 14, 3); c.fill(); c.fillStyle = "#fff";
+    if (mood === "sleep") { c.fillRect(54, 17 + y, 7, 1); c.fillRect(68, 17 + y, 7, 1); zz(c, 86, i % 2); }
+    else if (mood === "typing") { c.font = "bold 11px Consolas, monospace"; c.fillText([">_", "01", "{}", "10"][i % 4], 57, 21 + y); }
+    else { const s = i === 3 ? 1 : 6; c.fillRect(55, 17 + y - s / 2, 5, s); c.fillRect(68, 17 + y - s / 2, 5, s); }
+    c.fillRect(52, 30 + y, 24, 7); const up = mood === "typing" ? i % 2 : 0; c.fillRect(43, 29 + y + up * 3, 6, 5); c.fillRect(79, 32 + y - up * 3, 6, 5); c.fillRect(32, 39, 64, 1);
+  }],
+  ["Ghost", (c, mood, i) => {
+    const y = [0, 1, 2, 1][i % 4] + (mood === "sleep" ? 3 : 0), lean = mood === "typing" ? (i % 2 ? 4 : -4) : 0;
+    c.beginPath(); c.arc(64 + lean, 16 + y, 14, Math.PI, 0); c.lineTo(78, 35 + y); for (let k = 0; k < 4; k++) c.lineTo(78 - k * 7 - 3.5, (k + i) % 2 ? 31 + y : 36 + y), c.lineTo(78 - k * 7 - 7, 34 + y); c.closePath(); c.fill();
+    eyes(c, 64 + lean, 15 + y, 5, mood === "sleep"); if (mood === "typing") { c.beginPath(); c.arc(64 + lean, 23 + y, 3, 0, TAU); c.fill(); } if (mood === "sleep") zz(c, 82, i % 2);
+  }],
+  ["Slime", (c, mood, i) => {
+    const s = mood === "typing" ? (i % 2 ? 6 : -4) : mood === "sleep" ? 7 : [0, 1, 2, 1][i % 4];
+    c.beginPath(); c.ellipse(64, 38, 20 + s, 26 - s * 1.300, 0, Math.PI, 0); c.fill(); c.fillStyle = "#000"; c.fillRect(54 - s / 2, 18 + s, 6, 2);
+    eyes(c, 65, 26 + s, 7, mood === "sleep" || (mood === "idle" && i === 3)); if (mood !== "sleep") c.fillRect(62, 32 + s / 2, 7, mood === "typing" ? 3 : 1); c.fillStyle = "#fff"; if (mood === "sleep") zz(c, 86, i % 2); c.fillRect(32, 39, 64, 1);
+  }],
+];
+const MOODS = [["idle", 4], ["typing", 4], ["sleep", 2]];
+let petsReady = null;
+const builtInPets = () => petsReady ||= PETS.map(([name, draw]) => ({ name, ...Object.fromEntries(MOODS.map(([m, n]) => [m, drawAnim([name, n, (c, t, i) => draw(c, m, i)]).frames.map(f => toBits(f, 50, false, false))])) }));
+// Dark figures would vanish on the black screen: their shades are stretched and the edge is drawn white.
+function outlined(p) {
+  const inside = i => p[i * 4 + 3] > 110, light = i => p[i * 4] * .3 + p[i * 4 + 1] * .59 + p[i * 4 + 2] * .11, all = [];
+  for (let i = 0; i < 5120; i++) if (inside(i)) all.push(light(i));
+  all.sort((a, b) => a - b); const lo = all[all.length * .1 | 0] || 0, hi = Math.max(lo + 1, all[all.length * .9 | 0] || 255);
+  return Array.from({ length: 5120 }, (_, i) => !inside(i) ? 0 : i % 128 === 0 || i % 128 === 127 || i < 128 || !inside(i - 1) || !inside(i + 1) || !inside(i - 128) ? 100 : Math.max(0, Math.min(100, (light(i) - lo) / (hi - lo) * 100)));
+}
+// A picture, a GIF, or a sheet as Codex pets use it: 8 pictures of 192 x 208 in a row, a row per mood.
+const SHEET_ROWS = ["Idle", "Run right", "Run left", "Wave", "Jump", "Oops", "Wait", "Run", "Think"];
+async function readPet(file) {
+  const c = new OffscreenCanvas(128, 40).getContext("2d", { willReadFrequently: true });
+  const img = await createImageBitmap(file), rows = img.height / 208;
+  if (img.width !== 1536 || rows !== Math.round(rows)) { const g = await readPicture(file, false); return { rows: null, frames: { idle: g.frames.slice(0, 12), typing: [], sleep: [] } }; }
+  const full = new OffscreenCanvas(img.width, img.height).getContext("2d", { willReadFrequently: true }); full.drawImage(img, 0, 0);
+  let scale = 0; // from the first mood, so that the pet keeps its size
+  const cells = Array.from({ length: rows }, (_, r) => {
+    let box = [192, 208, 0, 0], used = [];
+    for (let k = 0; k < 8; k++) {
+      const d = full.getImageData(k * 192, r * 208, 192, 208).data; let any = false;
+      for (let y = 0; y < 208; y += 2) for (let x = 0; x < 192; x += 2) if (d[(y * 192 + x) * 4 + 3] > 128) { any = true; box = [Math.min(box[0], x), Math.min(box[1], y), Math.max(box[2], x + 2), Math.max(box[3], y + 2)]; }
+      if (any) used.push(k);
+    }
+    scale ||= Math.min(62 / (box[2] - box[0]), 40 / (box[3] - box[1]));
+    const z = scale, mid = (box[0] + box[2]) / 2;
+    return used.map(k => {
+      c.clearRect(0, 0, 128, 40); c.imageSmoothingQuality = "high"; c.drawImage(img, k * 192, r * 208, 192, box[3], 64 - mid * z, 40 - box[3] * z, 192 * z, box[3] * z);
+      return outlined(c.getImageData(0, 0, 128, 40).data);
+    });
+  });
+  return { rows: cells };
+}
 // Gray values to on/off pixels as hex, 8 pixels per byte. `level`: percent; higher lights more pixels.
 // `dots`: spread the rounding over the pixels around, so that shades become more or fewer dots.
 function toBits(gray, level, invert, dots) {
@@ -1396,12 +1691,12 @@ function renderScreen(g, d, off) {
   s("mode").disabled = off;
   if (document.activeElement !== s("mode") && !isOpen(s("mode"))) s("mode").value = c.mode;
   const live = c.mode === "live";
-  s("live").hidden = s("look").hidden = !live; s("picture").hidden = c.mode !== "picture"; s("idle").hidden = c.mode === "off";
+  s("live").hidden = s("look").hidden = !live; s("picture").hidden = c.mode !== "picture"; s("pet").hidden = s("petinfo").hidden = c.mode !== "pet"; if (c.mode === "pet") g.showPets(); s("idle").hidden = c.mode === "off";
   g.el.querySelectorAll("[data-item]").forEach(b => { const n = c.items.indexOf(b.dataset.item); b.className = n < 0 ? "" : "on"; b.setAttribute("aria-pressed", n >= 0); setText(b.lastChild, n < 0 ? "" : n + 1); });
   s("text").hidden = !c.items.includes("text"); if (free(s("text"))) s("text").value = c.text;
   g.el.querySelectorAll("[data-set]").forEach(e => {
     const v = c[e.dataset.set]; e.disabled = off;
-    if (e.type === "checkbox") e.checked = v; else if (document.activeElement !== e && !isOpen(e)) e.value = v;
+    if (e.type === "checkbox") e.checked = !!v; else if (document.activeElement !== e && !isOpen(e)) e.value = v;
   });
   s("panel").querySelectorAll("button, input").forEach(e => { e.disabled = off; });
   g.el.querySelectorAll("[data-s=tune]").forEach(e => { e.hidden = !g.source; }); // only while the original is at hand
@@ -1469,7 +1764,7 @@ function renderGear() {
   }
   g.el.querySelectorAll("[data-to]").forEach(e => { e.hidden = e.dataset.to !== g.mode; });
   const same = colors => !!d.light && Object.entries(colors).every(([k, c]) => rgbOf(d, k) === c);
-  setHTML(g.el.querySelector("[data-g=mine]"), gearData.themes.map((t, i) => { const on = same(g.colorsOf(t)); return `<div class="mine"><button data-mine="${i}" class="${on ? "on" : ""}" aria-pressed="${on}"><span class="strip" style="background:${stripOf(t)}"></span><b>${esc(t.name)}</b></button><button class="edit" data-edit="${i}" aria-label="Edit ${esc(t.name)}">Edit</button></div>`; }).join("") + `<button class="add" data-new>+ New theme</button>`);
+  setHTML(g.el.querySelector("[data-g=mine]"), gearData.themes.map((t, i) => { const on = same(g.colorsOf(t)); return `<div class="mine"><button data-mine="${i}" class="${on ? "on" : ""}" aria-pressed="${on}"><span class="strip" style="background:${stripOf(t)}"></span><b>${esc(t.name)}</b></button><button class="edit" data-edit="${i}" aria-label="Edit ${esc(t.name)}">Edit</button></div>`; }).join("") + `<button class="add" data-new>+ New theme</button><button class="add" data-code>Add from a share code</button>`);
   g.el.querySelectorAll(".presets button, .presets input, .presets select").forEach(e => { e.disabled = off; });
   const mark = (b, on) => { b.className = on ? "on" : ""; b.setAttribute("aria-pressed", on); };
   g.el.querySelectorAll("[data-theme]").forEach(b => mark(b, same(g.themes[b.dataset.theme])));
@@ -1532,7 +1827,8 @@ guard($("hkOn")).onchange = () => act("PUT", "/api/v1/hotkeys", { enabled: $("hk
 guard($("duckOn")).onchange = () => act("PUT", "/api/v1/ducking", { enabled: $("duckOn").checked });
 guard($("duckGame")).onchange = () => act("PUT", "/api/v1/ducking", { game: $("duckGame").checked });
 { const send = throttled(v => act("PUT", "/api/v1/ducking", { amountDb: v })); guard($("duckDb")).oninput = () => { setText($("duckDbOut"), `−${$("duckDb").value} dB`); send(+$("duckDb").value); }; }
-guard($("surroundOn")).onchange = () => act("PUT", "/api/v1/surround", { enabled: $("surroundOn").checked });
+guard($("shortcutLights")).onchange = () => act("PUT", "/api/v1/shortcut-lights", { enabled: $("shortcutLights").checked });
+guard($("look")).onchange = () => { localStorage.look = $("look").value; setLook(); };
 guard($("hsEqProfile"));
 $("hsOther").lastElementChild.onclick = () => act("PUT", "/api/v1/channels/mic", { device: S.inputs.find(d => !d.internal && /Arctis Nova 7/i.test(d.name)).id });
 $("hsMicEq").onclick = () => { location.hash = ""; pick("mic"); openEditor("mic"); };
@@ -1579,8 +1875,37 @@ $("reset").onclick = async () => {
   await act("POST", "/api/v1/reset-routing"); setTimeout(poll, 500);
 };
 
+// ---- EQ curve: the same formulas as dsp.rs, so what is drawn is what is heard ----
+const ZONES = [[20, 60, "Rumble"], [60, 250, "Bass"], [250, 500, "Warmth"], [500, 2000, "Voices"], [2000, 5000, "Footsteps"], [5000, 10000, "Detail"], [10000, 20000, "Sparkle"]];
+const CW = 440, CH = 190, FOOT = 18, xOf = f => Math.log(f / 20) / Math.log(1000) * CW, fOf = x => 20 * 1000 ** (x / CW);
+const spanOf = p => p.eq.some(b => Math.abs(b.gain) > 12) ? 24 : 12;
+const yOf = (g, span) => (CH - FOOT) / 2 * (1 - g / (span * 1.1)), gOf = (y, span) => (1 - y / ((CH - FOOT) / 2)) * span * 1.1;
+const zoneOf = f => ZONES.find(z => f < z[1]) || ZONES.at(-1);
+function bandDb(b, f) {
+  const w0 = 2 * Math.PI * b.frequency / 48000, cos = Math.cos(w0), al = Math.sin(w0) / (2 * Math.max(b.q, .05)), A = 10 ** (b.gain / 40), s = 2 * Math.sqrt(A) * al;
+  const c = b.type === "lowShelving" ? [A * (A + 1 - (A - 1) * cos + s), 2 * A * (A - 1 - (A + 1) * cos), A * (A + 1 - (A - 1) * cos - s), A + 1 + (A - 1) * cos + s, -2 * (A - 1 + (A + 1) * cos), A + 1 + (A - 1) * cos - s]
+    : b.type === "highShelving" ? [A * (A + 1 + (A - 1) * cos + s), -2 * A * (A - 1 + (A + 1) * cos), A * (A + 1 + (A - 1) * cos - s), A + 1 - (A - 1) * cos + s, 2 * (A - 1 - (A + 1) * cos), A + 1 - (A - 1) * cos - s]
+    : b.type === "lowPass" ? [(1 - cos) / 2, 1 - cos, (1 - cos) / 2, 1 + al, -2 * cos, 1 - al] : b.type === "highPass" ? [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2, 1 + al, -2 * cos, 1 - al]
+    : [1 + al * A, -2 * cos, 1 - al * A, 1 + al / A, -2 * cos, 1 - al / A];
+  const w = 2 * Math.PI * f / 48000, mag = (a, b, c) => (a + b * Math.cos(w) + c * Math.cos(2 * w)) ** 2 + (b * Math.sin(w) + c * Math.sin(2 * w)) ** 2;
+  return 10 * Math.log10(mag(c[0], c[1], c[2]) / mag(c[3], c[4], c[5]));
+}
+const isPass = b => b.type === "lowPass" || b.type === "highPass";
+function curvePath(p, span) {
+  const bands = p.eq.filter(b => b.enabled && (b.gain || isPass(b)));
+  for (const [k, type, frequency, q] of [["bass", "lowShelving", 120, .7071], ["treble", "highShelving", 6000, .7071], ["voiceClarity", "peakingEQ", 3000, 1]]) if (p[k]) bands.push({ type, frequency, q, gain: p[k] });
+  let d = "";
+  for (let x = 0; x <= CW; x += 4) d += `${x ? "L" : "M"}${x} ${Math.max(-20, Math.min(CH - FOOT, yOf(bands.reduce((a, b) => a + bandDb(b, fOf(x)), 0), span))).toFixed(1)}`;
+  return d;
+}
+function curveSvg(p, dots = "") {
+  const span = spanOf(p), mid = yOf(0, span), line = curvePath(p, span);
+  return `<svg class="curve" viewBox="0 0 ${CW} ${CH}" ${dots ? "" : `role="img" aria-label="EQ curve" style="--c:var(--acc)"`}>${ZONES.map(([a, b, n], i) => `<rect class="zone" data-z="${i}" x="${xOf(a)}" y="0" width="${xOf(b) - xOf(a)}" height="${CH - FOOT}"/>${i ? `<path class="grid" d="M${xOf(a)} 0V${CH - FOOT}"/>` : ""}<text x="${(xOf(a) + xOf(b)) / 2}" y="${CH - 5}">${n}</text>`).join("")}
+    <path class="grid" d="M0 ${mid}H${CW}"/><path class="area" d="${line}L${CW} ${mid}L0 ${mid}Z"/><path class="resp" d="${line}"/>${dots}</svg>`;
+}
+
 // ---- EQ editor for one channel's selected profile ----
-let editing = null, editingId = null; // channel, and the profile the editor shows
+let editing = null, editingId = null, band = 4; // channel, the profile the editor shows, and the point last used
 function closeEditor() { if (editing) setText(cards[editing].edit, "Edit EQ"); editing = editingId = null; $("eqEditor").innerHTML = ""; }
 async function openEditor(ch) {
   const moved = editing !== ch, c = S.channels.find(x => x.id === ch);
@@ -1589,19 +1914,18 @@ async function openEditor(ch) {
   const p = await api("GET", `/api/v1/profiles/${ch}/${encodeURIComponent(c.profile.id)}`);
   if (!p || editing !== ch || editingId !== p.id) return; // failed, or closed or switched meanwhile
   const mine = p.source === "user";
-  const hz = f => f >= 1000 ? (f / 1000) + "k" : f;
   cards[ch].eqslot.append($("eqEditor")); // in the details of the channel it belongs to
   setText(cards[ch].edit, "Done");
   $("eqEditor").innerHTML = `
     <div class="top">
       <b style="flex:1" title="${esc(p.name)}">${esc(p.name)}</b>
-      ${mine ? `<label><input type="checkbox" id="eqOn" ${p.enabled ? "checked" : ""}> On</label><button id="eqFlat" title="All bands back to 0">Flat</button><button id="eqName">Rename</button><button id="eqDel">Delete</button>`
-             : `<span class="hs">Move any slider to make it yours</span>`}
+      ${mine ? `<label><input type="checkbox" id="eqOn" ${p.enabled ? "checked" : ""}> On</label><button id="eqFlat" title="All points back to 0">Flat</button><button id="eqShare">Share</button><button id="eqName">Rename</button><button id="eqDel">Delete</button>`
+             : `<span class="hs">Drag a point to make it yours</span><button id="eqShare">Share</button>`}
     </div>
-    <div class="bands">
-      <div>Gain<br><input type="range" min="-12" max="12" step="0.5" value="${p.gain}" data-gain aria-label="Gain"><br><span>${p.gain}</span></div>
-      ${p.eq.map((b, i) => `<div>${hz(b.frequency)}<br><input type="range" min="-12" max="12" step="0.5" value="${b.gain}" data-band="${i}" aria-label="${hz(b.frequency)} Hz"><br><span>${b.gain}</span></div>`).join("")}
-    </div>
+    <div class="stage"></div>
+    <div class="band"><b></b><label>On <input type="checkbox" class="tg small" data-b="enabled"></label>
+      <label>Width <input type="range" min="0" max="100" data-b="q" aria-label="Width"></label><select data-b="type" aria-label="Kind">${[["peakingEQ", "Bell"], ["lowShelving", "Low shelf"], ["highShelving", "High shelf"], ["highPass", "Cut lows"], ["lowPass", "Cut highs"]].map(([v, n]) => `<option value="${v}">${n}</option>`).join("")}</select>
+      <label>Overall <input type="range" min="-12" max="12" step="0.5" value="${p.gain}" data-gain aria-label="Overall gain"> <span>${p.gain} dB</span></label></div>
     <div class="row extras">${extras(p)}</div>`;
   if (moved) { $("eqEditor").scrollIntoView({ block: "nearest" }); }
   // Ready-made sounds stay as they are: the first change makes a copy, and goes to that.
@@ -1625,20 +1949,60 @@ async function openEditor(ch) {
     const value = () => el.type === "checkbox" ? el.checked : el.tagName === "SELECT" ? el.value : +el.value;
     const body = () => ({ [k]: part ? { [part]: value() } : value() });
     const send = throttled(() => put(body()));
-    if (el.type === "range") el.oninput = () => { const out = el.parentElement.querySelector("output"); if (out) out.textContent = el.dataset.fmt.replace("#", el.value); send(); };
+    if (el.type === "range") el.oninput = () => { if (k in p && !part) { p[k] = value(); drawCurve(); } const out = el.parentElement.querySelector("output"); if (out) out.textContent = el.dataset.fmt.replace("#", el.value); send(); };
     el.onchange = () => settle(body());
   });
-  document.querySelectorAll("#eqEditor .bands input[type=range]").forEach(r => {
-    const body = () => r.dataset.gain !== undefined ? { gain: +r.value } : { eq: p.eq.map((b, i) => i === +r.dataset.band ? { gain: +r.value, enabled: true } : {}) };
-    const send = throttled(() => put(body()));
-    r.oninput = () => { r.parentElement.querySelector("span").textContent = r.value; send(); };
-    r.onchange = () => settle(body());
+  // The curve: drag a point sideways for the pitch, up and down for louder or quieter.
+  const stage = $("eqEditor").querySelector(".stage"), at = $("eqEditor").querySelector(".band"), one = (i, b) => ({ eq: p.eq.map((_, j) => j === i ? b : {}) });
+  band = Math.min(band, p.eq.length - 1);
+  const hzName = f => f >= 1000 ? `${(f / 1000).toFixed(f < 10000 ? 1 : 0)} kHz` : `${Math.round(f)} Hz`;
+  const drawCurve = () => {
+    const span = spanOf(p), b = p.eq[band];
+    const dots = p.eq.map((b, i) => `<circle class="pt${i === band ? " sel" : ""}${b.enabled ? "" : " off"}" data-i="${i}" cx="${xOf(b.frequency).toFixed(1)}" cy="${yOf(isPass(b) ? 0 : b.gain, span).toFixed(1)}" r="7" tabindex="0" role="slider" aria-label="${zoneOf(b.frequency)[2]}, ${hzName(b.frequency)}" aria-valuemin="-${span}" aria-valuemax="${span}" aria-valuenow="${b.gain}"/>`).join("");
+    if (!stage.firstChild) stage.innerHTML = curveSvg(p, dots);
+    else { // keep the point that is being dragged: it has the pointer
+      const line = curvePath(p, span); stage.querySelector(".resp").setAttribute("d", line); stage.querySelector(".area").setAttribute("d", `${line}L${CW} ${yOf(0, span)}L0 ${yOf(0, span)}Z`);
+      stage.querySelectorAll(".pt").forEach((c, i) => { const b = p.eq[i]; c.setAttribute("cx", xOf(b.frequency)); c.setAttribute("cy", yOf(isPass(b) ? 0 : b.gain, span)); c.setAttribute("class", `pt${i === band ? " sel" : ""}${b.enabled ? "" : " off"}`); c.setAttribute("aria-valuenow", b.gain); });
+    }
+    stage.querySelectorAll(".zone").forEach((z, i) => z.classList.toggle("on", ZONES[i] === zoneOf(b.frequency)));
+    setText(at.querySelector("b"), `${zoneOf(b.frequency)[2]} · ${hzName(b.frequency)}${isPass(b) ? "" : ` · ${b.gain > 0 ? "+" : ""}${b.gain} dB`}`);
+    at.querySelector("[data-b=enabled]").checked = b.enabled; at.querySelector("[data-b=type]").value = b.type;
+    const w = at.querySelector("[data-b=q]"); if (document.activeElement !== w) w.value = 100 - Math.log(b.q / .3) / Math.log(6 / .3) * 100;
+  };
+  drawCurve();
+  const sendBand = throttled(i => put(one(i, p.eq[i]))), pointAt = e => { const r = stage.firstChild.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * CW, (e.clientY - r.top) / r.height * CH]; };
+  const move = (i, f, g) => { const b = p.eq[i]; band = i; b.frequency = Math.round(Math.max(20, Math.min(20000, f))); if (!isPass(b)) b.gain = Math.round(Math.max(-24, Math.min(24, g)) * 2) / 2; b.enabled = true; drawCurve(); sendBand(i); };
+  let held = null, moved_ = false;
+  stage.onpointerdown = e => {
+    const [x, y] = pointAt(e); // the nearest point, so that it need not be hit exactly
+    const near = p.eq.map((b, i) => [Math.hypot(xOf(b.frequency) - x, yOf(isPass(b) ? 0 : b.gain, spanOf(p)) - y), i]).sort((a, b) => a[0] - b[0])[0];
+    if (near[0] > 40) return;
+    e.preventDefault(); band = near[1]; held = { i: near[1], dx: xOf(p.eq[band].frequency) - x, dy: yOf(isPass(p.eq[band]) ? 0 : p.eq[band].gain, spanOf(p)) - y, span: spanOf(p) }; moved_ = false;
+    stage.setPointerCapture(e.pointerId); drawCurve(); stage.querySelectorAll(".pt")[band].focus({ preventScroll: true });
+  };
+  stage.onpointermove = e => { if (!held) return; const [x, y] = pointAt(e); moved_ = true; move(held.i, fOf(Math.max(0, Math.min(CW, x + held.dx))), Math.max(-held.span, Math.min(held.span, gOf(y + held.dy, held.span)))); };
+  stage.onpointerup = stage.onpointercancel = () => { if (!held) return; const i = held.i; held = null; if (moved_) settle(one(i, p.eq[i])); };
+  stage.ondblclick = () => { p.eq[band].gain = 0; drawCurve(); settle(one(band, p.eq[band])); };
+  stage.onkeydown = e => {
+    const i = +e.target.dataset.i, b = p.eq[i], step = { ArrowUp: [1, .5], ArrowDown: [1, -.5], ArrowRight: [1.06, 0], ArrowLeft: [1 / 1.06, 0] }[e.key]; if (!b || !step) return;
+    e.preventDefault(); move(i, b.frequency * step[0], b.gain + step[1]);
+  };
+  stage.onkeyup = e => { if (e.key.startsWith("Arrow") && !mine) settle(one(band, p.eq[band])); };
+  stage.addEventListener("focusin", e => { if (e.target.dataset.i && !held) { band = +e.target.dataset.i; drawCurve(); } });
+  at.querySelectorAll("[data-b]").forEach(el => {
+    const read = () => { const b = p.eq[band]; if (el.dataset.b === "enabled") b.enabled = el.checked; else if (el.dataset.b === "type") { b.type = el.value; b.enabled = true; } else { b.q = +(.3 * (6 / .3) ** ((100 - el.value) / 100)).toFixed(2); b.enabled = true; } drawCurve(); };
+    if (el.type === "range") el.oninput = () => { read(); sendBand(band); };
+    el.onchange = () => { read(); settle(one(band, p.eq[band])); };
   });
+  const over = at.querySelector("[data-gain]"), sendGain = throttled(() => put({ gain: +over.value }));
+  over.oninput = () => { over.nextElementSibling.textContent = over.value + " dB"; sendGain(); };
+  over.onchange = () => settle({ gain: +over.value });
+  $("eqShare").onclick = () => { const { id, channel, preset, source, ...rest } = p; shareCode({ kind: "preset", mic: ch === "mic", ...rest }, p.name); };
   if (!mine) return;
   const again = async () => { P[ch] = null; await poll(); openEditor(ch); };
   $("eqOn").onchange = () => put({ enabled: $("eqOn").checked });
   $("eqFlat").onclick = async () => { await put({ gain: 0, eq: p.eq.map(() => ({ gain: 0 })) }); openEditor(ch); };
-  $("eqName").onclick = async () => { const name = await ask("Rename this sound", { value: p.name, ok: "Rename" }); if (name && name !== p.name) { await put({ name }); again(); } };
+  $("eqName").onclick = async () => { const name = await ask("Rename this preset", { value: p.name, ok: "Rename" }); if (name && name !== p.name) { await put({ name }); again(); } };
   $("eqDel").onclick = async () => {
     if (!await ask(`Delete "${p.name}"?`, { ok: "Delete" })) return;
     await api("DELETE", `/api/v1/profiles/${ch}/${encodeURIComponent(p.id)}`);

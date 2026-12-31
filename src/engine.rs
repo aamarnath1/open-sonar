@@ -222,7 +222,7 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
 }
 
 /// "Headphones (7- Arctis Nova 7)" without the number Windows adds per USB port.
-fn unnumbered(name: &str) -> String {
+pub fn unnumbered(name: &str) -> String {
     if let Some((kind, rest)) = name.split_once(" (") {
         let model = rest.trim_start_matches(|c: char| c.is_ascii_digit());
         if let (true, Some(model)) = (model.len() < rest.len(), model.strip_prefix("- ")) {
@@ -352,7 +352,7 @@ impl Engine {
             let st = crate::lock(&self.state);
             (st.headset.clone(), channel_eqs(&cfg, &st.profiles))
         };
-        let eq_on = |ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), profiles.contains_key(ch), c, &out_names);
+        let eq_on = |ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), profiles.contains_key(ch) || c.spatial || c.boost > 0.0, c, &out_names);
         // Mic processing: EQ on, VB-Cable present, a mic profile chosen, and the mic channel set to
         // a real mic (Sonar's own mic device already has Sonar's processing).
         let cable_in = outputs.iter().find(|d| d.name.starts_with(CABLE_IN)).map(|d| d.id.clone());
@@ -464,8 +464,16 @@ impl Engine {
         let mut eq_apps = Vec::new();
         for (pid, (dev, ch)) in want {
             // Changes when the channel, its profile or the profile's settings change.
-            let key = ch.as_ref().and_then(|c| profiles.get(c)).map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
-            let eq = || ch.as_ref().and_then(|c| profiles.get(c)).map_or_else(crate::profiles::flat, |p| p.build());
+            let c = ch.as_ref().and_then(|c| cfg.channels.get(c)).cloned().unwrap_or_default();
+            let key = ch.as_ref().map(|name| {
+                let p = profiles.get(name).map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
+                format!("{p}|{}|{}", c.boost, if c.spatial { c.width as i32 } else { -1 })
+            }).unwrap_or_default();
+            let eq = || {
+                let eq = ch.as_ref().and_then(|c| profiles.get(c)).map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost);
+                // 7.1 is mixed for headphones already.
+                if c.spatial && !surround(&ch) { eq.with_spatial(c.width as f32 / 100.0, crate::loopback::RATE as f32) } else { eq }
+            };
             match self.pipes.get_mut(&pid) {
                 Some(p) if p.key != key => p.set_eq(eq(), key.clone()),
                 Some(_) => {}
@@ -674,7 +682,7 @@ impl Engine {
                 None => {
                     let volume = ep.GetMasterVolumeLevelScalar().unwrap_or(1.0);
                     let muted = ep.GetMute().map(|b| b.as_bool()).unwrap_or(false);
-                    self.mic = Some(Channel { volume, muted, device: mic.device.clone(), fallback: None });
+                    self.mic = Some(Channel { volume, muted, device: mic.device.clone(), fallback: None, ..Default::default() });
                 }
                 Some(last) if last.volume != mic.volume || last.muted != mic.muted || last.device != mic.device => {
                     let _ = ep.SetMasterVolumeLevelScalar(mic.volume, std::ptr::null());

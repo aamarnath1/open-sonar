@@ -29,11 +29,23 @@ pub struct Channel {
     /// None = Windows' default device.
     #[serde(default)]
     pub fallback: Option<String>,
+    /// Louder than 100%, in dB (0-12). A limiter keeps it from clipping.
+    #[serde(default)]
+    pub boost: f32,
+    /// Spatial audio for headphones, and how wide: 0-100.
+    #[serde(default)]
+    pub spatial: bool,
+    #[serde(default = "default_width")]
+    pub width: u8,
+}
+
+fn default_width() -> u8 {
+    50
 }
 
 impl Default for Channel {
     fn default() -> Self {
-        Self { volume: 1.0, muted: false, device: None, fallback: None }
+        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width() }
     }
 }
 
@@ -82,6 +94,12 @@ pub struct Config {
     pub gear: BTreeMap<String, GearConfig>,
     /// Color themes the user made, for any keyboard.
     pub themes: Vec<Theme>,
+    /// Pets for keyboard screens, for any keyboard.
+    pub pets: Vec<Pet>,
+    /// While Ctrl, Alt or Win is held, only the keys that do something with it are lit.
+    pub shortcut_lights: bool,
+    /// Icon and name the user gave a device, by its Windows name without the number of its USB port.
+    pub device_looks: BTreeMap<String, DeviceLook>,
     /// Keep Windows' default devices on the channels' devices (like Sonar did): output = Game,
     /// communications output = Chat, input = Mic (CABLE Output while mic processing is on).
     pub manage_defaults: bool,
@@ -178,6 +196,46 @@ impl Theme {
     }
 }
 
+
+/// An animated figure for the keyboard's screen. Pictures as in `Screen::frames`, the figure in the middle.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Pet {
+    pub name: String,
+    pub idle: Vec<String>,
+    /// One picture per key press, in turn. Empty = `idle`.
+    pub typing: Vec<String>,
+    /// After a minute without keys. Empty = `idle`.
+    pub sleep: Vec<String>,
+}
+
+/// Add a pet, or replace the one with its name.
+pub fn put_pet(pets: &mut Vec<Pet>, new: Pet) -> Result<(), String> {
+    if new.name.trim().is_empty() || new.name.chars().count() > 30 || new.name.chars().any(char::is_control) {
+        return Err("a name needs 1-30 characters".into());
+    }
+    let lists = [&new.idle, &new.typing, &new.sleep];
+    if new.idle.is_empty() || lists.iter().any(|l| l.len() > 12 || l.iter().any(|f| parse_frame(f).is_none())) {
+        return Err(format!("a pet needs 1-12 idle pictures, and at most 12 typing and sleep pictures, each {SCREEN_BYTES} bytes as hex"));
+    }
+    match pets.iter().position(|p| p.name == new.name) {
+        Some(i) => pets[i] = new,
+        None if pets.len() >= 20 => return Err("20 pets are the most".into()),
+        None => pets.push(new),
+    }
+    Ok(())
+}
+
+pub const DEVICE_ICONS: [&str; 11] = ["headphones", "headset", "earbuds", "speaker", "soundbar", "monitor", "tv", "laptop", "mic", "webcam", "cable"];
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct DeviceLook {
+    /// One of DEVICE_ICONS; None = guessed from the name.
+    pub icon: Option<String>,
+    pub name: Option<String>,
+}
+
 /// Add a theme, or put it in the place of the one named `old`.
 pub fn put_theme(themes: &mut Vec<Theme>, old: Option<&str>, new: Theme) -> Result<(), String> {
     new.check()?;
@@ -230,6 +288,8 @@ pub enum ScreenMode {
     Off,
     Picture,
     Live,
+    /// The pet called `Screen::pet`.
+    Pet,
 }
 
 /// What the keyboard's screen shows (see screen.rs).
@@ -254,6 +314,10 @@ pub struct Screen {
     pub font: ScreenFont,
     /// Black on white.
     pub invert: bool,
+    /// Name of a pet in `Config::pets`.
+    pub pet: String,
+    /// Beside the pet: typing speed while typing, else the clock.
+    pub pet_info: bool,
     /// Dark after this many minutes without keyboard or mouse; 0 = never.
     pub idle_mins: u8,
 }
@@ -301,6 +365,8 @@ impl Default for Screen {
             volume: true,
             font: ScreenFont::Clean,
             invert: false,
+            pet: String::new(),
+            pet_info: true,
             idle_mins: 10,
         }
     }
@@ -309,7 +375,7 @@ impl Default for Screen {
 impl Screen {
     /// A copy of everything but the pictures.
     pub fn without_frames(&self) -> Screen {
-        Screen { frames: Vec::new(), items: self.items.clone(), text: self.text.clone(), ..*self }
+        Screen { frames: Vec::new(), items: self.items.clone(), text: self.text.clone(), pet: self.pet.clone(), ..*self }
     }
 
     /// These settings with the fields in `change` replaced.
@@ -645,6 +711,9 @@ impl Default for Config {
             headset: HeadsetConfig::default(),
             gear: BTreeMap::new(),
             themes: Vec::new(),
+            pets: Vec::new(),
+            shortcut_lights: false,
+            device_looks: BTreeMap::new(),
             manage_defaults: false,
             unrouted: BTreeSet::new(),
             volume_set: BTreeSet::new(),
@@ -1094,6 +1163,19 @@ pub mod tests {
         let c = Config::load_from(&p).unwrap();
         assert!(c.enabled);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn pets_are_checked_and_replaced_by_name() {
+        let f = "00".repeat(SCREEN_BYTES);
+        let pet = |name: &str, n: usize| Pet { name: name.into(), idle: vec![f.clone(); n], ..Default::default() };
+        let mut v = Vec::new();
+        for bad in [pet("", 1), pet("Rex", 0), pet("Rex", 13), Pet { typing: vec!["00".into()], ..pet("Rex", 1) }] {
+            assert!(put_pet(&mut v, bad).is_err());
+        }
+        put_pet(&mut v, pet("Rex", 1)).unwrap();
+        put_pet(&mut v, pet("Rex", 2)).unwrap();
+        assert_eq!((v.len(), v[0].idle.len()), (1, 2));
     }
 
     #[test]

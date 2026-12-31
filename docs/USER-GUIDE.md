@@ -38,19 +38,26 @@ channel opens beside it.
   click.
 - **On / Paused** (top right): paused, open-sonar changes nothing in Windows.
 
-Hotkeys, notifications, the channel for new apps and the checks are on the **Settings** page.
+Hotkeys, notifications, the channel for new apps and the checks are on the **Settings** page, and so are light and dark, and
+an icon and a name for each of your devices.
 
 ## EQ and sound profiles
 
-- Pick a **Sound** in a channel; **Edit EQ** opens its sliders. Move any of them: a ready-made sound stays as it is, and
-  your change becomes a sound of your own, "Music (mine)", which you can rename.
-- Sounds can be turned off for all channels: Settings › **Sound presets (EQ)**. While they are on, the
+- Pick a **Preset** in a channel; type to search. **Edit EQ** opens its curve: drag a point up for louder, down for
+  quieter, sideways for the pitch. The names under it say what is where (rumble, bass, warmth, voices, footsteps,
+  detail, sparkle). Double-click puts a point back to 0. A ready-made preset stays as it is: your change becomes your
+  own copy, which you can rename.
+- **Share** copies a preset as a code. **Add from a share code** (at the end of the preset list) shows the curve before you
+  keep it. Color themes have the same in My gear. Nothing is uploaded.
+- **Spatial audio** is for headphones: sound comes from around you instead of from inside your head.
+- **Volume boost** goes above 100%. Loud peaks are held back so that it does not crackle.
+- Presets and sound effects can be turned off for all channels: Settings › **Presets and sound effects**. While they are on, the
   apps play through open-sonar, which adds about 40-50 ms. Apps join the next time they start playing.
-- **Always use this sound on** (More options) remembers the sound for the device the channel is on now. Example:
+- **Always use this preset on** (More options) remembers the sound for the device the channel is on now. Example:
   Media gets a "TV" sound on the TV and "Flat" on the headset, and it switches by itself.
-- **Virtual 7.1** (Settings) is for Game. In Windows: Sound settings › More sound settings ›
-  Playback › Steam Streaming Speakers › Configure › 7.1 Surround. Then turn on "Surround sound for games"
-  and the sound presets, and restart the game.
+- **Real 7.1** for Game, with Spatial audio on. In Windows: Sound settings › More sound settings ›
+  Playback › Steam Streaming Speakers › Configure › 7.1 Surround. Then restart
+  the game.
 
 ## Mic
 
@@ -120,6 +127,12 @@ SteelSeries GG is running.
   - To save the screen it moves by a pixel every minute and turns dark while you are away (10 minutes).
 - **✎ Rename** gives a profile any name. When the profile changes, by key, by app or on the page, the name shows on the
   keyboard's screen for two seconds (Settings can turn that off). It is also at the top of the page, next to the battery.
+- **Shortcut lights** (Settings › Keyboard): hold Ctrl, Alt or Win and only the keys that do something in the app in front
+  stay lit. They pause in full-screen games.
+- **Pet** (Screen): a figure on the keyboard's screen that types along and falls asleep. Pick one, or import a picture, a GIF or
+  a Codex pet (`spritesheet.webp` in `.codex\pets\<name>`).
+- For these two, open-sonar counts key presses and sees Ctrl, Shift, Alt and Win, only while one of them is on. It does not
+  keep, look at or send what you type.
 - **Import from GG** adds the configurations SteelSeries GG has for the keyboard, without their colors.
 - Quit SteelSeries GG to switch or change settings. Names and links can be edited any time.
 
