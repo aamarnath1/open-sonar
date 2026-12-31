@@ -117,6 +117,7 @@ struct Engine {
     /// Master's link to the default output's Windows volume (routing on, a real device).
     master: Option<crate::master::Link>,
     e: IMMDeviceEnumerator,
+    audio: audio::Cache,
     policy: Option<Policy>,
     /// (pid, flow) -> device we last made sure it is pinned to.
     pins: HashMap<(u32, i32), Option<String>>,
@@ -148,18 +149,22 @@ struct DeviceEvents(Sender<Cmd>);
 
 impl IMMNotificationClient_Impl for DeviceEvents_Impl {
     fn OnDeviceStateChanged(&self, _: &windows_core::PCWSTR, _: DEVICE_STATE) -> windows_core::Result<()> {
+        audio::devices_changed();
         let _ = self.0.send(Cmd::Wake);
         Ok(())
     }
     fn OnDeviceAdded(&self, _: &windows_core::PCWSTR) -> windows_core::Result<()> {
+        audio::devices_changed();
         let _ = self.0.send(Cmd::Wake);
         Ok(())
     }
     fn OnDeviceRemoved(&self, _: &windows_core::PCWSTR) -> windows_core::Result<()> {
+        audio::devices_changed();
         let _ = self.0.send(Cmd::Wake);
         Ok(())
     }
     fn OnDefaultDeviceChanged(&self, _: EDataFlow, _: ERole, _: &windows_core::PCWSTR) -> windows_core::Result<()> {
+        audio::devices_changed();
         let _ = self.0.send(Cmd::Wake);
         Ok(())
     }
@@ -192,7 +197,7 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
     let events: IMMNotificationClient = DeviceEvents(tx.clone()).into();
     let _ = unsafe { e.RegisterEndpointNotificationCallback(&events) };
     let policy = Policy::new().ok();
-    let mut eng = Engine { state, tx, master: None, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, first_pass: true, monitor_level: Default::default() };
+    let mut eng = Engine { state, master: None, audio: audio::Cache::new(e.clone(), tx.clone()), tx, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, first_pass: true, monitor_level: Default::default() };
     match crate::policy::Defaults::new() {
         Ok(d) => eng.defaults = Some(d),
         Err(e) => log!("engine: PolicyConfig (Windows default devices) unavailable: {e}"),
@@ -207,7 +212,16 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
             Ok(Ok(())) => {}
             Err(_) => log!("engine: pass panicked, trying again"),
         }
-        match rx.recv_timeout(Duration::from_secs(2)) {
+        // Several wake-ups at once (a slider being dragged) need one pass.
+        // Windows and the headset tell when something changed; the regular pass is for what nobody tells.
+        let mut cmd = rx.recv_timeout(Duration::from_secs(5));
+        while matches!(cmd, Ok(Cmd::Wake)) {
+            match rx.try_recv() {
+                Ok(next) => cmd = Ok(next),
+                Err(_) => break,
+            }
+        }
+        match cmd {
             Ok(Cmd::Reset) => eng.reset(),
             Ok(Cmd::Quit(done)) => {
                 log!("engine: quit, moving apps off the EQ device");
@@ -287,12 +301,11 @@ impl Engine {
             if now.is_some() {
                 self.headset_mute = now;
             }
-            st.config.clone()
+            st.config.for_audio()
         };
-        let outputs = audio::devices(&self.e, eRender)?;
-        let inputs = audio::devices(&self.e, eCapture)?;
-        let render = audio::sessions(&self.e, eRender)?;
-        let capture = audio::sessions(&self.e, eCapture)?;
+        self.audio.look()?;
+        let (outputs, inputs) = (self.audio.devices(eRender), self.audio.devices(eCapture));
+        let (render, capture) = (self.audio.sessions(eRender), self.audio.sessions(eCapture));
         let (out_names, in_names) = (names(&outputs), names(&inputs));
 
         // Windows takes a USB device in another port for a new one: follow it there.
@@ -433,7 +446,7 @@ impl Engine {
             let parents = &self.parents;
             let streams: Vec<(u32, &str, bool)> = render.iter().map(|s| (s.pid, s.device_id.as_str(), s.active)).collect();
             // An actual device instead of "Windows default", so a pipe moves when the default does.
-            let default_out = audio::default_id(&self.e, eRender).filter(|d| d != sink);
+            let default_out = self.audio.default_id(eRender, eConsole).filter(|d| d != sink);
             for s in on_sink {
                 // A child of another captured process is already in that capture (process tree).
                 if ancestors(s.pid, parents).any(|p| pids.contains(&p)) {
@@ -496,8 +509,8 @@ impl Engine {
         // Windows' default devices follow the channels (manage_defaults, routing on).
         if cfg.enabled && cfg.manage_defaults {
             let mic_target = if mic_fx { cable_out.clone() } else { cfg.channels["mic"].device.clone() };
-            let current = [eConsole, eCommunications].map(|r| audio::default_role_id(&self.e, eRender, r));
-            let current_in = [eConsole, eCommunications].map(|r| audio::default_role_id(&self.e, eCapture, r));
+            let current = [eConsole, eCommunications].map(|r| self.audio.default_id(eRender, r));
+            let current_in = [eConsole, eCommunications].map(|r| self.audio.default_id(eCapture, r));
             for (what, id) in default_changes(&cfg, mic_target.as_ref(), &current, &current_in) {
                 let (flow_roles, names): (&[ERole], _) = match what {
                     "output" => (&[eConsole, eMultimedia], &out_names),
@@ -528,7 +541,7 @@ impl Engine {
         let source = mic_dev
             .clone()
             .filter(|d| in_names.contains_key(d) && Some(d) != cable_out.as_ref())
-            .or_else(|| audio::default_id(&self.e, eCapture).filter(|d| Some(d) != cable_out.as_ref()));
+            .or_else(|| self.audio.default_id(eCapture, eConsole).filter(|d| Some(d) != cable_out.as_ref()));
         match (listening, &cable_in, source) {
             (true, Some(cable), Some(src)) => {
                 let key = if mic_fx { profiles.get("mic").map(|p| format!("{}:{}:{src}", p.id, p.revision())).unwrap_or_default() } else { format!("flat:{src}") };
@@ -611,13 +624,15 @@ impl Engine {
             sink_channels,
             surround_apps: self.pipes.values().filter(|p| p.surround).count(),
             mic_fx_available: cable_in.is_some() && cable_out.is_some(),
-            default_output: audio::default_id(&self.e, eRender),
-            default_input: audio::default_id(&self.e, eCapture),
-            default_comms: audio::default_role_id(&self.e, eRender, eCommunications),
+            default_output: self.audio.default_id(eRender, eConsole),
+            default_input: self.audio.default_id(eCapture, eConsole),
+            default_comms: self.audio.default_id(eRender, eCommunications),
         };
         if changed {
             st.config.save();
         }
+        drop(st);
+        crate::config::touch();
         Ok(())
     }
 
@@ -643,7 +658,7 @@ impl Engine {
     /// Link Master to the default output (again when that changes) and sync them. Returns the
     /// linked device; None while read-only or when the default is a virtual device.
     fn sync_master(&mut self, cfg: &mut Config, names: &HashMap<String, String>) -> Option<String> {
-        let device = audio::default_id(&self.e, eRender)
+        let device = self.audio.default_id(eRender, eConsole)
             .filter(|d| cfg.enabled && names.get(d).is_some_and(|n| !DeviceInfo::new(d.clone(), n.clone()).internal));
         let before = (cfg.master.volume, cfg.master.muted, cfg.master_rest);
         if self.master.as_ref().map(|l| &l.device) != device.as_ref() {
@@ -674,7 +689,10 @@ impl Engine {
     /// Mic device volume/mute. The first time, adopt Windows' current values instead of overwriting them.
     fn apply_mic(&mut self, mic: &Channel) {
         // "Windows default" is a real mic too: mute that one.
-        let mic = &Channel { device: mic.device.clone().or_else(|| audio::default_id(&self.e, eCapture)), ..mic.clone() };
+        let mic = &Channel { device: mic.device.clone().or_else(|| self.audio.default_id(eCapture, eConsole)), ..mic.clone() };
+        if self.mic.as_ref().is_some_and(|l| (l.volume, l.muted, &l.device) == (mic.volume, mic.muted, &mic.device)) {
+            return; // as it was set last time
+        }
         let Some(dev) = mic.device.as_deref().and_then(|id| audio::device(&self.e, id)) else { return };
         let Ok(ep) = audio::endpoint_volume(&dev) else { return };
         unsafe {
@@ -738,6 +756,7 @@ impl Engine {
         }
         self.pipes.clear();
         self.mic_pipe = None;
+        crate::config::flush(&self.state);
     }
 
     fn reset(&mut self) {

@@ -139,6 +139,8 @@ fn serve() {
     spawn("gear keys", move || gear::run_keys(st));
     let st = state.clone();
     spawn("keys", move || keys::run(st));
+    let st = state.clone();
+    spawn("saver", move || config::run_saver(st));
     spawn("screen info", screen_info::run);
     let st = state.clone();
     spawn("screen", move || screen::run(st));
@@ -146,8 +148,10 @@ fn serve() {
     spawn("server", move || server::run(server, st, tx2, &u));
     let st = state.clone();
     spawn("duck", move || duck::run(st));
+    let st = state.clone();
     tray::run(state, tx, url);
     screen::stop();
+    config::flush(&st);
     log!("exit");
 }
 

@@ -424,13 +424,16 @@ Reply: `{"ok": true}`.
 
 Server-Sent Events (`text/event-stream`) so clients do not have to poll:
 - `event: state`: the full `GET /api/v1/state` object (one line of JSON in `data:`), sent on
-  connect and whenever it changes. Changes are checked every 100 ms, so at most 10 a second.
+  connect and within about 25 ms of a change.
 - `event: headset`: the `GET /api/v1/headset` object (or `null`), sent on connect and when it
   changes (battery, ChatMix, mute, settings). The state event carries the headset too.
 - A `: ping` comment after 15 s without events.
 
 At most 8 streams at once; more get 503 `{"error": ...}`. A closed stream frees its slot within
-about 15 s. Levels stay on polling (`GET /api/v1/levels`).
+about 15 s.
+
+`GET /api/v1/events?levels=1` (added 2026-12-31) also sends `event: levels`, the `GET /api/v1/levels` object, up to ten times
+a second while it changes. Cheaper than polling it.
 
 ```
 event: state

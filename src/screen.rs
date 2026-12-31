@@ -28,6 +28,14 @@ struct Panel {
 static PANELS: Mutex<Option<HashMap<String, Panel>>> = Mutex::new(None);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 
+/// A key was pressed: the pet moves now, not at the next look.
+static KEY: (Mutex<bool>, std::sync::Condvar) = (Mutex::new(false), std::sync::Condvar::new());
+
+pub fn wake() {
+    *crate::lock(&KEY.0) = true;
+    KEY.1.notify_one();
+}
+
 /// What the keyboard shows now, as hex; None while the screen is the keyboard's own.
 pub fn now(name: &str) -> Option<String> {
     crate::lock(&PANELS).as_ref()?.get(name).map(|p| p.shown.iter().map(|b| format!("{b:02x}")).collect())
@@ -60,6 +68,8 @@ fn watch(state: &State) {
     let mut failed: HashMap<String, Instant> = HashMap::new();
     let mut wave = vec![0u8; WAVE];
     let mut typing = Typing::default();
+    // The text beside the pet as last drawn: the same one for up to a minute.
+    let mut beside: Option<(Vec<Part>, ScreenFont, Frame)> = None;
     let (mut audio, mut heard) = (None, Instant::now());
     loop {
         if gg_checked.is_none_or(|t| t.elapsed().as_secs() >= 1) {
@@ -102,7 +112,7 @@ fn watch(state: &State) {
                         let s = p.map(|p| p.screen.without_frames()).unwrap_or_default();
                         let due = match st.config.pets.iter().find(|x| s.mode == ScreenMode::Pet && x.name == s.pet) {
                             Some(pet) => {
-                                pause = pause.min(if typing.now() { 60 } else { 250 });
+                                pause = pause.min(250);
                                 typing.picture(pet, start.elapsed().as_millis() as usize).and_then(|f| crate::config::parse_frame(f))
                             }
                             None => due,
@@ -139,8 +149,13 @@ fn watch(state: &State) {
                     ScreenMode::Picture => due,
                     ScreenMode::Pet => due.map(|mut f| {
                         if s.pet_info {
+                            if beside.as_ref().is_none_or(|b| b.0 != parts || b.1 != s.font) {
+                                let frame = draw(&parts, s.font, 0).0;
+                                beside = Some((std::mem::take(&mut parts), s.font, frame));
+                            }
+                            let text = &beside.as_ref().expect("just drawn").2;
                             // The figure is in the middle: a quarter of the screen to the left, and the text beside it.
-                            for (row, text) in f.chunks_mut(W / 8).zip(draw(&parts, s.font, 0).0.chunks(W / 8)) {
+                            for (row, text) in f.chunks_mut(W / 8).zip(text.chunks(W / 8)) {
                                 row.copy_within(W / 32.., 0);
                                 row[W / 8 - W / 32..].fill(0);
                                 row.iter_mut().zip(text).for_each(|(a, b)| *a |= b);
@@ -185,7 +200,12 @@ fn watch(state: &State) {
                 }
             }
         }
-        std::thread::sleep(Duration::from_millis(pause));
+        let (key, wait) = (crate::lock(&KEY.0), Duration::from_millis(pause));
+        *KEY.1.wait_timeout_while(key, wait, |k| !*k).unwrap_or_else(std::sync::PoisonError::into_inner).0 = false;
+        // At most about 30 pictures a second, however fast someone types.
+        if let Some(rest) = Duration::from_millis(30).checked_sub(last.elapsed()) {
+            std::thread::sleep(rest);
+        }
     }
 }
 

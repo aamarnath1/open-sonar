@@ -28,11 +28,12 @@ pub const RATE: u32 = 48_000;
 
 /// Capture client for `pid`'s audio tree as 48 kHz stereo f32.
 pub fn open(pid: u32) -> windows_core::Result<(IAudioClient, IAudioCaptureClient)> {
-    open_channels(pid, 2)
+    open_channels(pid, 2, None)
 }
 
-/// Like `open`, with 2 or 8 (7.1, WAVE order FL FR FC LFE BL BR SL SR) channels.
-pub fn open_channels(pid: u32, channels: u16) -> windows_core::Result<(IAudioClient, IAudioCaptureClient)> {
+/// Like `open`, with 2 or 8 (7.1, WAVE order FL FR FC LFE BL BR SL SR) channels. Windows signals `ready`
+/// whenever there is sound.
+pub fn open_channels(pid: u32, channels: u16, ready: Option<windows::Win32::Foundation::HANDLE>) -> windows_core::Result<(IAudioClient, IAudioCaptureClient)> {
     unsafe {
         let params = AUDIOCLIENT_ACTIVATION_PARAMS {
             ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
@@ -77,7 +78,10 @@ pub fn open_channels(pid: u32, channels: u16) -> windows_core::Result<(IAudioCli
             dwChannelMask: 0x63f, // 7.1 surround
             SubFormat: windows_core::GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71), // IEEE float
         };
-        client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, 200_000, 0, &fmt.Format, None)?;
+        client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | if ready.is_some() { AUDCLNT_STREAMFLAGS_EVENTCALLBACK } else { 0 }, 200_000, 0, &fmt.Format, None)?;
+        if let Some(ready) = ready {
+            client.SetEventHandle(ready)?;
+        }
         let capture: IAudioCaptureClient = client.GetService()?;
         Ok((client, capture))
     }

@@ -77,6 +77,7 @@ fn watch(state: State, tx: Sender<Cmd>) {
             let mut writable = false;
             let mut polls = 0u32;
             let mut was_on = false;
+            let mut heard: HashMap<u8, Vec<u8>> = HashMap::new();
             let mut battery_warned = false;
             let mut unread = false; // something was set and not read back yet
             while let Ok(mut s) = h.status() {
@@ -137,7 +138,17 @@ fn watch(state: State, tx: Sender<Cmd>) {
                 if moved {
                     let _ = tx.send(Cmd::Wake);
                 }
-                std::thread::sleep(Duration::from_millis(400));
+                // The headset also speaks up itself, when the dial or the mute button moves: ask again then.
+                let asked = Instant::now();
+                while asked.elapsed().as_millis() < 400 && crate::lock(&WRITES).is_empty() {
+                    match h.news(100) {
+                        Some(r) if heard.get(&r[0]) != Some(&r) => {
+                            heard.insert(r[0], r);
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
             }
         }
         if crate::lock(&state).headset.take().is_some() {

@@ -9,6 +9,7 @@ use std::time::Instant;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_VSC, MapVirtualKeyW};
 use windows::Win32::UI::Input::{GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIDEV_INPUTSINK, RIDEV_REMOVE, RIM_TYPEKEYBOARD, RegisterRawInputDevices};
 use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
@@ -72,11 +73,17 @@ pub fn run(state: State) {
             return log!("keys: no window");
         };
         SetTimer(hwnd, TICK, 1000, None);
+        // Another app comes to the front: its keyboard profile right away.
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(in_front), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             DispatchMessageW(&msg);
         }
     }
+}
+
+extern "system" fn in_front(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    crate::gear::look();
 }
 
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -159,6 +166,7 @@ fn pressed_key(hwnd: HWND, key: u8, up: bool) {
         w.down[key as usize] = !up;
         if !up {
             PRESSED.fetch_add(1, Relaxed);
+            crate::screen::wake();
         }
         crate::lock(&w.state).config.shortcut_lights
     };

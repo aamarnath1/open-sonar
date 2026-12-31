@@ -6,6 +6,7 @@
 //! Protocol facts and actuation tables: docs/GEAR.md (from steelseriesgg-rs and OpenGG, MIT).
 
 use crate::config::{GearProfile, Light};
+use std::sync::atomic::Ordering::SeqCst;
 use crate::engine::State;
 use crate::hid::{self, Hid};
 use serde::Serialize;
@@ -264,6 +265,15 @@ static CHANGED: Mutex<bool> = Mutex::new(false);
 static WAKE: Condvar = Condvar::new();
 
 /// Settings changed: send them now rather than at the next look.
+/// Another app may be in front now.
+static LOOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn look() {
+    LOOK.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _changed = crate::lock(&CHANGED); // not between the check and the wait below
+    WAKE.notify_one();
+}
+
 pub fn wake() {
     *crate::lock(&CHANGED) = true;
     WAKE.notify_one();
@@ -782,15 +792,20 @@ fn watch(state: &State) {
         }
         // Until the next look: 5 s, or sooner when settings change, a linked app comes or goes, or
         // something did not reach a keyboard.
-        let looks = if list.iter().any(|g| g.error.is_some()) { 5 } else { 25 };
+        let until = Instant::now() + Duration::from_secs(if list.iter().any(|g| g.error.is_some()) { 1 } else { 5 });
         *crate::lock(&GEAR) = list;
-        for _ in 0..looks {
+        crate::config::touch();
+        let mut again = 0;
+        while Instant::now() < until {
             let mut changed = crate::lock(&CHANGED);
-            if !*changed {
-                changed = WAKE.wait_timeout(changed, Duration::from_millis(200)).unwrap_or_else(std::sync::PoisonError::into_inner).0;
+            if !*changed && !LOOK.load(SeqCst) {
+                let wait = if again > 0 { Duration::from_millis(30) } else { Duration::from_secs(1) };
+                changed = WAKE.wait_timeout(changed, wait).unwrap_or_else(std::sync::PoisonError::into_inner).0;
             }
             let woken = std::mem::take(&mut *changed);
             drop(changed);
+            // Windows tells it a little before the new window can be asked for.
+            again = if LOOK.swap(false, SeqCst) { 5 } else { again.max(1) - 1 };
             if look_in_front(state) || woken {
                 break;
             }

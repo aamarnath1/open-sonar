@@ -2048,14 +2048,19 @@ async function loadSetups() {
 
 // ---- level meters: only while the page is visible; never more than one request at a time ----
 // sqrt scale (as before); channels keep a peak-hold line that falls back slowly.
-let metering = false, micTest = false;
+let metering = false, micTest = false, levelsAt = 0;
 const peaks = {};
 async function meters() {
-  if (document.hidden || !S || metering) return;
+  // They come with the live updates; asked for only during a mic test, or while that is not connected.
+  if (document.hidden || !S || metering || document.body.className !== "mixPage" && !$("hsVu").offsetParent || !micTest && live && performance.now() - levelsAt < 2500) return;
   metering = true;
   const r = await fetch("/api/v1/levels" + (micTest ? "?micTest=1" : "")).then(x => x.json()).catch(() => null);
   metering = false;
-  if (!r) return;
+  if (r) drawLevels(r);
+}
+function drawLevels(r) {
+  levelsAt = performance.now();
+  if (!S || document.hidden) return;
   const pct = v => Math.min(100, Math.sqrt(v || 0) * 100);
   const level = (i, v) => { i.style.clipPath = `inset(0 ${100 - v}% 0 0)`; };
   document.querySelectorAll("[data-ch]").forEach(i => {
@@ -2078,9 +2083,10 @@ let stream = null;
 function listen() {
   if (document.hidden || !window.EventSource) { if (stream) stream.close(); stream = null; live = false; return; }
   if (stream) return;
-  stream = new EventSource("/api/v1/events");
+  stream = new EventSource("/api/v1/events?levels=1");
   stream.onopen = () => { live = true; };
   stream.onerror = () => { live = false; if (stream && stream.readyState === 2) stream = null; };
+  stream.addEventListener("levels", e => { if (!micTest) drawLevels(JSON.parse(e.data)); });
   stream.addEventListener("state", e => { ++seq; show(JSON.parse(e.data)); });
 }
 document.addEventListener("visibilitychange", listen);

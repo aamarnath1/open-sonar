@@ -13,6 +13,16 @@ that through `IAudioPolicyConfigFactory`, an interface Windows does not document
 - Before the first change to an app, its old device is kept in `original_pins`. **Reset routing** puts it back.
 - It starts read-only. SteelSeries Sonar uses the same Windows setting, so two mixers would fight over it.
 
+## Fast without asking all the time
+
+- Windows tells when devices, defaults or an app's sound change (`audio::Cache`), when another app comes to the front
+  and when captured sound is ready; the headset tells when its dial moves. The regular pass every 5 s is only for
+  what nobody tells. A pass that finds nothing changed costs about a millisecond, so a slider reaches Windows in about 3 ms.
+- Settings are written half a second after the last change, in the background, and before exiting.
+- The page has one live connection for changes and level meters.
+- `vendor/easyfft` stands in for a general FFT library that made up a third of the exe. Its output for the noise
+  cancelling differs from the original by less than -130 dB.
+
 ## EQ without a driver
 
 Muting an app also silences what can be captured from it, so apps on the EQ play into a device nobody hears

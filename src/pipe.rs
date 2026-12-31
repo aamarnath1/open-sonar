@@ -13,7 +13,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoInitializeEx};
-use windows::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
+use windows::Win32::System::Threading::{AvSetMmThreadCharacteristicsW, CreateEventW, WaitForSingleObject};
 
 /// How much audio we keep queued in the output device (more = safer, but later). Windows takes
 /// 10 ms at a time, so 10 ms left no margin: any late wake-up was a gap.
@@ -127,7 +127,16 @@ fn render_client(device: Option<&str>) -> windows_core::Result<(IAudioClient, IA
     }
 }
 
-fn device_capture(id: &str) -> windows_core::Result<(IAudioClient, IAudioCaptureClient)> {
+/// Signalled by Windows when captured sound is ready.
+struct Ready(windows::Win32::Foundation::HANDLE);
+
+impl Drop for Ready {
+    fn drop(&mut self) {
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
+fn device_capture(id: &str, ready: Option<windows::Win32::Foundation::HANDLE>) -> windows_core::Result<(IAudioClient, IAudioCaptureClient)> {
     unsafe {
         let e = crate::audio::enumerator()?;
         let dev = crate::audio::device(&e, id).ok_or(windows::Win32::Foundation::E_FAIL)?;
@@ -135,12 +144,15 @@ fn device_capture(id: &str) -> windows_core::Result<(IAudioClient, IAudioCapture
         let fmt = WAVEFORMATEX { wFormatTag: 3, nChannels: 2, nSamplesPerSec: RATE, nAvgBytesPerSec: RATE * 8, nBlockAlign: 8, wBitsPerSample: 32, cbSize: 0 };
         client.Initialize(
             AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY | if ready.is_some() { AUDCLNT_STREAMFLAGS_EVENTCALLBACK } else { 0 },
             200_000,
             0,
             &fmt,
             None,
         )?;
+        if let Some(ready) = ready {
+            client.SetEventHandle(ready)?;
+        }
         let capture: IAudioCaptureClient = client.GetService()?;
         Ok((client, capture))
     }
@@ -178,7 +190,7 @@ pub fn keep_mic_metered(id: Option<String>) {
                 open = None;
                 tried = Some((want.clone(), std::time::Instant::now()));
                 let id = want.clone().or_else(|| crate::audio::enumerator().ok().and_then(|e| crate::audio::default_id(&e, eCapture)));
-                if let Some(Ok((client, cap))) = id.map(|id| device_capture(&id)) {
+                if let Some(Ok((client, cap))) = id.map(|id| device_capture(&id, None)) {
                     if client.Start().is_ok() {
                         open = Some((want, client, cap));
                     }
@@ -208,9 +220,10 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
             log!("pipe: no audio priority: {err}");
         }
         let channels: usize = if opts.surround { 8 } else { 2 };
+        let ready = Ready(CreateEventW(None, false, false, None)?);
         let (cap_client, capture) = match source {
-            Source::Process(pid) => loopback::open_channels(*pid, channels as u16)?,
-            Source::Device(id) => device_capture(id)?,
+            Source::Process(pid) => loopback::open_channels(*pid, channels as u16, Some(ready.0))?,
+            Source::Device(id) => device_capture(id, Some(ready.0))?,
         };
         let mut surround = opts.surround.then(|| crate::dsp::Surround::new(RATE as f32));
         let mut wide: Vec<f32> = Vec::new();
@@ -240,9 +253,9 @@ fn run(source: &Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Op
         out_client.Start()?;
         let is_mic = matches!(source, Source::Device(_));
         while !stop.load(Ordering::Relaxed) {
-            // 5 ms: the device keeps 20 ms queued, so this never runs it dry (was 2 ms: 500
-            // wake-ups a second per pipe for nothing).
-            std::thread::sleep(Duration::from_millis(5));
+            // Windows says when there is sound (every 10 ms): it goes on at once, and a silent app costs
+            // nothing. The time limit is for stopping, and for what still waits to be played.
+            WaitForSingleObject(ready.0, if pending.is_empty() && mon_pending.is_empty() { 100 } else { 10 });
             if let Some(new) = crate::lock(slot).take() {
                 eq = new;
             }

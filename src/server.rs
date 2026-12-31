@@ -89,6 +89,7 @@ const MAX_STREAMS: usize = 8;
 
 /// GET /api/v1/events: a Server-Sent Events stream on its own thread, so other requests never wait.
 fn events(req: Request, state: State) {
+    let with_levels = req.url().contains("levels=1");
     use std::sync::atomic::Ordering::SeqCst;
     if STREAMS.fetch_add(1, SeqCst) >= MAX_STREAMS {
         STREAMS.fetch_sub(1, SeqCst);
@@ -96,7 +97,7 @@ fn events(req: Request, state: State) {
     }
     let spawned = std::thread::Builder::new().name("events".into()).spawn(move || {
         let mut w = req.into_writer();
-        let _ = stream(&mut *w, &state);
+        let _ = stream(&mut *w, &state, with_levels);
         STREAMS.fetch_sub(1, SeqCst);
     });
     if spawned.is_err() {
@@ -104,25 +105,42 @@ fn events(req: Request, state: State) {
     }
 }
 
-/// Write events until the client goes away (a write fails).
-fn stream(w: &mut dyn std::io::Write, state: &State) -> std::io::Result<()> {
+/// Write events until the client goes away (a write fails). With `with_levels` also the level meters.
+fn stream(w: &mut dyn std::io::Write, state: &State, with_levels: bool) -> std::io::Result<()> {
+    use std::time::{Duration, Instant};
     w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")?;
-    let (mut last_state, mut last_headset, mut quiet) = (String::new(), String::new(), 0);
-    loop {
-        let out = changes(state, &mut last_state, &mut last_headset);
+    unsafe {
+        let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+    }
+    let e = if with_levels { crate::audio::enumerator().ok() } else { None };
+    let (mut last_state, mut last_headset, mut last_levels) = (String::new(), String::new(), String::new());
+    let (mut seen, mut looked, mut wrote) = (None, Instant::now(), Instant::now());
+    for n in 0u64.. {
+        let mut out = String::new();
+        // Something changed; every 2 s also without a word of it.
+        let now = config::touched();
+        if seen != Some(now) || looked.elapsed().as_secs() >= 2 {
+            (seen, looked) = (Some(now), Instant::now());
+            out = changes(state, &mut last_state, &mut last_headset);
+        }
+        if let Some(e) = e.as_ref().filter(|_| n % 4 == 0) {
+            let levels = levels(state, e).to_string();
+            if levels != last_levels {
+                out += &format!("event: levels\ndata: {levels}\n\n");
+                last_levels = levels;
+            }
+        }
+        if out.is_empty() && wrote.elapsed().as_secs() >= 15 {
+            out = ": ping\n\n".into(); // also tells us when the client has gone
+        }
         if !out.is_empty() {
             w.write_all(out.as_bytes())?;
-            quiet = 0;
-        } else if quiet >= 150 {
-            // 15 s without news: a comment, which also tells us when the client has gone.
-            w.write_all(b": ping\n\n")?;
-            quiet = 0;
+            w.flush()?;
+            wrote = Instant::now();
         }
-        w.flush()?;
-        quiet += 1;
-        // Checking every 100 ms coalesces bursts to at most 10 events a second.
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(Duration::from_millis(25));
     }
+    Ok(())
 }
 
 /// SSE text for what changed since the last call (empty if nothing did): the headset object
@@ -991,14 +1009,16 @@ fn levels(state: &State, e: &IMMDeviceEnumerator) -> Value {
     for (_, exe, peak) in peaks {
         let lower = exe.to_lowercase();
         let prev = apps.get(&exe).and_then(Value::as_f64).unwrap_or(0.0) as f32;
-        apps.insert(exe, json!(prev.max(peak)));
+        apps.insert(exe, json!((prev.max(peak) as f64 * 1000.0).round() / 1000.0));
         if let Some(c) = rules.get(&lower).and_then(|ch| channels.get_mut(ch.as_str())) {
             *c = c.max(peak);
         }
     }
-    let master = channels.values().fold(0f32, |a, b| a.max(*b));
-    let mut ch = json!(channels);
-    ch["mic"] = json!(crate::audio::mic_peak(e, mic_dev.as_deref()).unwrap_or(0.0));
+    // Three decimals: more than a meter can show.
+    let short = |v: f32| (v as f64 * 1000.0).round() / 1000.0;
+    let master = short(channels.values().fold(0f32, |a, b| a.max(*b)));
+    let mut ch = json!(channels.iter().map(|(c, v)| (*c, short(*v))).collect::<std::collections::BTreeMap<_, _>>());
+    ch["mic"] = json!(short(crate::audio::mic_peak(e, mic_dev.as_deref()).unwrap_or(0.0)));
     json!({ "master": master, "channels": ch, "apps": apps, "micProcessed": crate::pipe::take_mic_out_peak() })
 }
 

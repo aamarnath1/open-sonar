@@ -1,0 +1,7 @@
+[package]
+name = "easyfft"
+version = "0.4.2"
+edition = "2024"
+description = "Stand-in for the easyfft crate: only what nnnoiseless uses, without rustfft's hundreds of kilobytes"
+license = "MIT"
+publish = false

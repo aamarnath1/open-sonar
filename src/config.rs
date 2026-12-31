@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+use std::sync::{Condvar, Mutex};
 
 /// Output channels, in display order. "mic" is the capture channel.
 pub const OUTPUT_CHANNELS: [&str; 4] = ["game", "chat", "media", "aux"];
@@ -738,6 +740,40 @@ fn path() -> PathBuf {
     dir("APPDATA").join("config.json")
 }
 
+static SAVER: AtomicBool = AtomicBool::new(false);
+static DIRTY: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+/// Counts up with everything the page shows, so that its live updates need not compare all the time.
+static TOUCHED: AtomicU64 = AtomicU64::new(0);
+
+pub fn touch() {
+    TOUCHED.fetch_add(1, SeqCst);
+}
+
+pub fn touched() -> u64 {
+    TOUCHED.load(SeqCst)
+}
+
+/// Write the settings about half a second after they changed.
+pub fn run_saver(state: crate::engine::State) {
+    SAVER.store(true, SeqCst);
+    let (dirty, wake) = &DIRTY;
+    loop {
+        drop(wake.wait_while(crate::lock(dirty), |d| !*d).unwrap_or_else(std::sync::PoisonError::into_inner));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        flush(&state);
+    }
+}
+
+/// Write the settings now if they changed since the last time (before exiting).
+pub fn flush(state: &crate::engine::State) {
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _one = crate::lock(&WRITING);
+    if std::mem::take(&mut *crate::lock(&DIRTY.0)) {
+        let c = crate::lock(state).config.clone();
+        c.save_to(&path());
+    }
+}
+
 impl Config {
     /// True when no config has been saved yet (the first start imports Sonar's setup).
     pub fn first_run() -> bool {
@@ -783,8 +819,25 @@ impl Config {
         Some(c)
     }
 
+    /// Keep the change. While open-sonar runs, `run_saver` writes the file a moment later: dragging a
+    /// slider changes the settings many times a second.
     pub fn save(&self) {
-        self.save_to(&path());
+        touch();
+        let (dirty, wake) = &DIRTY;
+        if SAVER.load(SeqCst) {
+            *crate::lock(dirty) = true;
+            wake.notify_one();
+        } else {
+            self.save_to(&path());
+        }
+    }
+
+    /// A copy for the audio engine: without the pictures for keyboards, which can be large.
+    pub fn for_audio(&mut self) -> Config {
+        let heavy = (std::mem::take(&mut self.gear), std::mem::take(&mut self.pets), std::mem::take(&mut self.themes));
+        let copy = self.clone();
+        (self.gear, self.pets, self.themes) = heavy;
+        copy
     }
 
     fn save_to(&self, p: &std::path::Path) {
