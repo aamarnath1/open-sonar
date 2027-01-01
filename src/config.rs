@@ -42,6 +42,27 @@ pub struct Channel {
     /// Spatial audio: from close to the ears (0) to far away in a big room (100).
     #[serde(default)]
     pub distance: u8,
+    /// Another device that plays the same at the same time (not for the mic).
+    #[serde(default)]
+    pub second: Option<String>,
+    /// Only used with a second device: what `device` and `second` have for themselves.
+    #[serde(default)]
+    pub outs: [OutConfig; 2],
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct OutConfig {
+    pub volume: f32,
+    pub muted: bool,
+    /// Milliseconds, 0-500.
+    pub delay: u16,
+}
+
+impl Default for OutConfig {
+    fn default() -> Self {
+        Self { volume: 1.0, muted: false, delay: 0 }
+    }
 }
 
 fn default_width() -> u8 {
@@ -50,7 +71,7 @@ fn default_width() -> u8 {
 
 impl Default for Channel {
     fn default() -> Self {
-        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width(), distance: 0 }
+        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width(), distance: 0, second: None, outs: Default::default() }
     }
 }
 
@@ -883,7 +904,7 @@ impl Config {
 
     /// Use device `new` everywhere `old` was chosen.
     pub fn replace_device(&mut self, old: &str, new: &str) {
-        let slots = self.channels.values_mut().flat_map(|c| [&mut c.device, &mut c.fallback]);
+        let slots = self.channels.values_mut().flat_map(|c| [&mut c.device, &mut c.fallback, &mut c.second]);
         let slots = slots.chain(self.setups.values_mut().flat_map(|s| s.values_mut())).chain(self.original_pins.values_mut());
         for d in slots.filter(|d| d.as_deref() == Some(old)) {
             *d = Some(new.to_string());

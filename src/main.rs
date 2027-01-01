@@ -334,6 +334,39 @@ fn run() -> Result<()> {
             None => println!("no Arctis Nova 7 dongle found"),
             Some(h) => h.watch(secs.parse().unwrap_or(30)),
         },
+        ["two-outputs", a, b, rest @ ..] => {
+            // Both devices play the same very quiet hum from one pipe, like a channel on two outputs. Counts gaps.
+            let find = |t: &str| outputs.iter().find(|d| d.name.to_lowercase().contains(&t.to_lowercase())).map(|d| (d.id.clone(), d.name.clone()));
+            let (Some(a), Some(b)) = (find(a), find(b)) else {
+                eprintln!("no such output; see: open-sonar-cli devices");
+                std::process::exit(2);
+            };
+            let minutes: f32 = rest.first().and_then(|m| m.parse().ok()).unwrap_or(120.0);
+            let mut frame = 0u64;
+            let hum = pipe::Source::Made(Box::new(move |out| {
+                out.extend((0..480).flat_map(|i| [1e-4 * ((frame + i) as f64 * 0.02).sin() as f32; 2]));
+                frame = (frame + 480) % 31_415_926;
+                true
+            }));
+            let on = |d: &(String, String)| pipe::Out { device: d.0.clone(), gain: 1.0, delay: 0 };
+            let pipe = pipe::Pipe::start_with(hum, None, profiles::flat(), String::new(), pipe::Options { outs: Some(vec![on(&a), on(&b)]), ..Default::default() });
+            println!("{} and {} for {minutes} minutes. You will not hear it. Unplug one halfway, if you like, and plug it in again.", a.1, b.1);
+            let (start, mut total) = (std::time::Instant::now(), 0);
+            let every = (minutes * 6.0).clamp(5.0, 60.0);
+            while start.elapsed().as_secs_f32() < minutes * 60.0 && pipe.alive() {
+                std::thread::sleep(std::time::Duration::from_secs_f32(every));
+                let stats = pipe.take_stats();
+                let line = [&a, &b].map(|d| match stats.get(&d.0) {
+                    Some(s) if s.high > 0 => {
+                        total += s.gaps;
+                        format!("{} gaps, {}-{} ms in hand{}", s.gaps, s.low.min(s.high) / 48, s.high / 48, if s.opened > 0 { ", opened" } else { "" })
+                    }
+                    _ => "not playing".into(),
+                });
+                println!("{:>5.1} min | {} | {}", start.elapsed().as_secs_f32() / 60.0, line[0], line[1]);
+            }
+            println!("{total} gaps in {:.1} minutes", start.elapsed().as_secs_f32() / 60.0);
+        }
         ["gear"] => gear::print(),
         ["headset"] => match headset::Headset::open() {
             None => println!("no Arctis Nova 7 dongle found"),

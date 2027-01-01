@@ -30,6 +30,11 @@ Muting an app also silences what can be captured from it, so apps on the EQ play
 on the channel's real device. This adds 40-50 ms. A sound starts with 20 ms in hand and everything ready goes to the
 device at once, so a busy PC does not make it crackle; `eq.gaps` in the state counts gaps that could be heard.
 
+A channel can play on two devices at once. One pipe then feeds both, each with its own queue, clock correction, volume and
+delay (`pipe::Queue`). Other threads open and close devices, so one that fails or goes away does not hold up the other. Master is
+left out of the app's Windows volume there and applied per device after the limiter, since only one of them can be the one
+whose Windows volume is Master. `open-sonar-cli two-outputs <name> <name> [minutes]` counts gaps on two devices.
+
 Some games use Windows' spatial audio (`ISpatialAudioClient`), and an app's volume does nothing to that. They are
 recognized by it: they can be heard while their session's meter stays at zero. Their volume is applied in the pipe, so it
 needs the presets (EQ) on.

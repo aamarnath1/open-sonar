@@ -42,7 +42,7 @@ Tried so far on one PC with a USB headset, monitors and a TV.
 - [ ] HDMI: do not cut the first moment of a sound.
 - [ ] Find a device again after a driver update gave it a new id.
 - [ ] Several outputs in order of preference.
-- [ ] Two outputs at once for a channel (headset and TV).
+- [x] Two outputs at once for a channel (headset and TV), each with its own volume, mute and delay.
 
 ## Spatial audio
 

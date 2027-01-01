@@ -25,6 +25,10 @@ channel opens beside it.
 - **Plays on**: the device. Virtual devices (Sonar, Steam Streaming, VB-Cable) are left out.
   The line under it says what the device is and how Windows runs it, and warns when that can sound odd (a DAC's rate is
   set in Windows: Sound settings › the device › Format).
+- **Also play on**: a second device for the channel, for example the TV next to the headset. Each has its own volume, mute
+  and **Later by** (up to half a second). open-sonar cannot know how late a TV is: in one room you hear an echo until you
+  make the faster one later. Turn off or unplug one, and the other goes on. It needs presets and sound effects turned on
+  and a device chosen, not "Windows default". Spatial audio is the same on both, so it suits two headphones best.
 - **Sound**: how it sounds, see below.
 - **Apps**: each app's own volume and channel. You can also drag an app's icon onto another row, or onto **No
   channel**. An icon with a colored edge is playing now. An app shows a letter until open-sonar has seen it play once.

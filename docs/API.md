@@ -166,6 +166,11 @@ media and aux (added 2026-12-30) `"boost"` (0-12 dB above 100%), `"spatial"` (bo
 far; added 2026-12-31). These work while EQ is on. Spatial on Game also takes real 7.1 where the silent device is set to it (`PUT /api/v1/surround`).
 `device` and `fallback` are not allowed on `master`. Replies with the full state.
 
+Two outputs at once (added 2026-12-31), for game, chat, media and aux: `"second": "<output id>" | null` also plays the channel
+there, and `"outs": [{"volume": 0-1, "muted": bool, "delay": 0-500}, {...}]` is what `device` and `second` have for themselves;
+fields left out stay as they are. Both are in `channels[]` of the state. It needs a real `device` (not `null`) and the EQ
+on. While one of the two is missing the other goes on without a break, and `activeDevice` is the one that plays.
+
 Mic mute = `PUT /api/v1/channels/mic {"muted": true}`. This mutes the Windows mic device. The
 headset's own mute button is reported as `headset.micMuted`; the button can't be set from the PC.
 

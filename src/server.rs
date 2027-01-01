@@ -1032,6 +1032,29 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
                 Some(_) => return Err(bad("unknown device id")),
             };
         }
+        if (change.get("second").is_some() || change.get("outs").is_some()) && !OUTPUT_CHANNELS.contains(&ch) {
+            return Err(bad("second and outs are for game, chat, media and aux"));
+        }
+        if let Some(d) = change.get("second") {
+            c.second = match text_or_null(d)?.filter(|d| !d.is_empty()) {
+                Some(id) if !st.snapshot.outputs.iter().any(|o| o.id == id) => return Err(bad("unknown output device id")),
+                d => d.map(str::to_string),
+            };
+        }
+        if let Some(list) = change.get("outs") {
+            let list = list.as_array().filter(|l| l.len() <= 2).ok_or_else(|| bad("outs must be a list of up to two"))?;
+            for (o, new) in c.outs.iter_mut().zip(list) {
+                if let Some(v) = new.get("volume").and_then(Value::as_f64) {
+                    o.volume = (v as f32).clamp(0.0, 1.0);
+                }
+                if let Some(m) = new.get("muted").and_then(Value::as_bool) {
+                    o.muted = m;
+                }
+                if let Some(d) = new.get("delay").and_then(Value::as_u64) {
+                    o.delay = d.min(500) as u16;
+                }
+            }
+        }
         if ch == "game" {
             st.config.surround = c.spatial; // with 7.1 where the silent device has it
         }
@@ -1199,6 +1222,7 @@ fn state_json(state: &State) -> Value {
         json!({
             "id": ch, "label": config::label(ch), "volume": x.volume, "muted": x.muted, "device": x.device,
             "boost": x.boost, "spatial": x.spatial, "width": x.width, "distance": x.distance,
+            "second": x.second, "outs": x.outs,
             "fallback": x.fallback, "deviceMissing": missing, "activeDevice": active,
             "deviceProfiles": c.device_profiles.get(*ch).cloned().unwrap_or_default(),
             "profile": profile.map(|p| json!({ "id": p.id, "name": p.name })),
@@ -1387,7 +1411,7 @@ mod tests {
         let ids: Vec<&str> = v["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["master", "game", "chat", "media", "aux", "mic"]);
         assert_eq!(keys(&v["channels"][0]), set(&["id", "label", "volume", "muted"]));
-        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "boost", "spatial", "width", "distance", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile"]));
+        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "boost", "spatial", "width", "distance", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile", "second", "outs"]));
         assert_eq!(keys(&v["outputs"][0]), set(&["id", "name", "internal", "about"]));
         assert_eq!(call(&s, Method::Get, "/api/v1/headset", ""), (200, Value::Null));
         assert_eq!(call(&s, Method::Get, "/api/v1/levels", "").0, 500, "no audio in tests");
@@ -1448,6 +1472,21 @@ mod tests {
         assert_eq!((code, &v["deviceLooks"]), (200, &json!({ "Headphones (Arctis Nova 7)": { "icon": "headset", "name": "My cans" } })));
         assert_eq!(look(r#"{"device": "x", "look": {"icon": "rocket"}}"#).0, 400);
         assert_eq!(look(r#"{"device": "Headphones (8- Arctis Nova 7)", "look": {}}"#).1["deviceLooks"], json!({}));
+    }
+
+    #[test]
+    fn a_channel_can_have_a_second_device() {
+        let s = state();
+        let put = |ch: &str, body: &str| call(&s, Method::Put, &format!("/api/v1/channels/{ch}"), body);
+        let (code, v) = put("media", r#"{"second": "{0.0.0.00000000}.{out}", "outs": [{"delay": 900}, {"volume": 0.25, "muted": true}]}"#);
+        assert_eq!((code, &v["channels"][3]["second"]), (200, &json!("{0.0.0.00000000}.{out}")));
+        assert_eq!(v["channels"][3]["outs"], json!([{ "volume": 1.0, "muted": false, "delay": 500 }, { "volume": 0.25, "muted": true, "delay": 0 }]));
+        let (_, v) = put("media", r#"{"outs": [{}, {"delay": 80}]}"#);
+        assert_eq!(v["channels"][3]["outs"][1], json!({ "volume": 0.25, "muted": true, "delay": 80 }), "the rest stays");
+        assert_eq!(put("media", r#"{"second": null}"#).1["channels"][3]["second"], Value::Null);
+        for (ch, body) in [("media", r#"{"second": "nope"}"#), ("media", r#"{"second": "{0.0.1.00000000}.{in}"}"#), ("media", r#"{"outs": 3}"#), ("mic", r#"{"second": null}"#), ("master", r#"{"outs": []}"#)] {
+            assert_eq!(put(ch, body).0, 400, "{ch} {body}");
+        }
     }
 
     #[test]

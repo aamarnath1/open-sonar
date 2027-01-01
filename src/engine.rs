@@ -2,7 +2,7 @@
 //! pins each app in a channel to the channel's device and sets its volume/mute.
 
 use crate::audio::{self, Session};
-use crate::config::{ALL_CHANNELS, Channel, Config, OUTPUT_CHANNELS};
+use crate::config::{ALL_CHANNELS, Channel, Config, OUTPUT_CHANNELS, OutConfig};
 use crate::headset;
 use crate::policy::Policy;
 use serde::Serialize;
@@ -369,7 +369,7 @@ impl Engine {
         let (out_names, in_names) = (names(&outputs), names(&inputs));
 
         // Windows takes a USB device in another port for a new one: follow it there.
-        let chosen: BTreeSet<String> = cfg.channels.values().flat_map(|c| [&c.device, &c.fallback]).flatten().cloned().collect();
+        let chosen: BTreeSet<String> = cfg.channels.values().flat_map(|c| [&c.device, &c.fallback, &c.second]).flatten().cloned().collect();
         for old in chosen.iter().filter(|d| !out_names.contains_key(*d) && !in_names.contains_key(*d)) {
             let Some(name) = audio::device_name(&self.e, old) else { continue };
             let Some(new) = moved_to(&name, out_names.iter().chain(&in_names)) else { continue };
@@ -383,8 +383,11 @@ impl Engine {
         // For this pass, a channel whose device is missing (TV off, dongle unplugged) plays on its
         // fallback; it goes back by itself when the device returns. Log each change once.
         let mut missing = HashSet::new();
+        // channel -> the devices it plays on now, if it has a second one.
+        let mut both: HashMap<String, Vec<(String, OutConfig)>> = HashMap::new();
         for (ch, c) in cfg.channels.iter_mut() {
             let names = if ch == "mic" { &in_names } else { &out_names };
+            both.insert(ch.clone(), two_devices(c, |d| names.contains_key(d)));
             let (active, gone) = active_device(c, |d| names.contains_key(d));
             if gone && !self.missing.contains(ch) {
                 let on = active.as_ref().and_then(|d| names.get(d)).map_or("the Windows default", |n| n.as_str());
@@ -407,11 +410,8 @@ impl Engine {
 
         // Master and the default output's Windows volume are one. (volume, mute) for a channel's device:
         let master_dev = self.sync_master(&mut cfg, &out_names);
-        let master = |dev: Option<&String>| match &master_dev {
-            Some(linked) if dev.is_none_or(|d| d == linked) => 1.0, // Windows applies it
-            Some(_) => cfg.master_rest,
-            None => cfg.master.volume,
-        };
+        let (master_rest, master_volume) = (cfg.master_rest, cfg.master.volume);
+        let master = |dev: Option<&String>| master_on(dev, master_dev.as_ref(), master_rest, master_volume);
 
         let live: HashSet<u32> = render.iter().chain(&capture).map(|s| s.pid).collect();
         self.pins.retain(|(pid, _), _| live.contains(pid));
@@ -426,7 +426,7 @@ impl Engine {
             let st = crate::lock(&self.state);
             (st.headset.clone(), channel_eqs(&cfg, &st.profiles), app_eqs(&cfg, &st.profiles))
         };
-        let eq_on = |exe: &str, ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), own_eqs.contains_key(exe) || profiles.contains_key(ch) || c.spatial || c.boost > 0.0, c, &out_names);
+        let eq_on = |exe: &str, ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), own_eqs.contains_key(exe) || profiles.contains_key(ch) || !both[ch].is_empty() || c.spatial || c.boost > 0.0, c, &out_names);
         if render.iter().any(|s| !self.parents.contains_key(&s.pid)) {
             self.parents = audio::parents();
         }
@@ -469,14 +469,21 @@ impl Engine {
                 }
                 let app = cfg.app_volume.get(&exe).copied().unwrap_or(1.0);
                 let mix = chatmix(ch, c, headset.as_ref(), &out_names);
-                let mut volume = app * mix * c.volume * master(c.device.as_ref());
+                // On two devices each gets its own part of Master, after the pipe.
+                let two = Some(&s.device_id) == sink.as_ref() && !both[ch].is_empty() && eq_on(&exe, ch, c);
+                let mut volume = app * mix * c.volume * if two { 1.0 } else { master(c.device.as_ref()) };
                 if crate::duck::applies(&cfg.duck, ch) {
-                    duck_base.insert(s.pid, volume);
+                    duck_base.entry(s.pid).and_modify(|v: &mut f32| *v = v.min(volume)).or_insert(volume);
                     volume *= crate::duck::gain();
                 }
                 let muted = c.muted || cfg.master.muted;
                 set_session(s, volume, muted);
-                wanted_volume.insert(s.pid, if muted { 0.0 } else { volume });
+                let wanted = if muted { 0.0 } else { volume };
+                if two {
+                    wanted_volume.insert(s.pid, wanted);
+                } else {
+                    wanted_volume.entry(s.pid).or_insert(wanted);
+                }
                 if !cfg.volume_set.contains(&exe) {
                     volume_set.insert(exe);
                 }
@@ -565,7 +572,12 @@ impl Engine {
         // Virtual 7.1 for Game: only when the silent device really takes 8 channels.
         let sink_channels = if cfg.surround { sink.as_deref().and_then(|id| audio::mix_channels(&self.e, id)) } else { None };
         let surround = |ch: &Option<(String, String)>| cfg.surround && sink_channels == Some(8) && ch.as_ref().is_some_and(|(ch, _)| ch == "game");
-        self.pipes.retain(|pid, p| p.alive() && want.get(pid).is_some_and(|(dev, ch)| &p.device == dev && p.surround == surround(ch)));
+        let outs = |ch: &Option<(String, String)>| -> Option<Vec<crate::pipe::Out>> {
+            let list = both.get(&ch.as_ref()?.0).filter(|l| !l.is_empty())?;
+            Some(list.iter().map(|(d, o)| crate::pipe::Out { device: d.clone(), gain: if o.muted { 0.0 } else { o.volume * master(Some(d)) }, delay: o.delay as usize * crate::loopback::RATE as usize / 1000 }).collect())
+        };
+        // On two devices one may go or change without a break on the other, so those pipes go on.
+        self.pipes.retain(|pid, p| p.alive() && want.get(pid).is_some_and(|(dev, ch)| if p.several() { outs(ch).is_some() } else { outs(ch).is_none() && &p.device == dev } && p.surround == surround(ch)));
         let mut eq_apps = Vec::new();
         for (pid, (dev, ch)) in want {
             // Changes when the channel, its profile or the profile's settings change.
@@ -580,11 +592,15 @@ impl Engine {
                 // 7.1 is mixed for headphones already: it only gets the room.
                 if c.spatial { eq.with_spatial(c.width as f32 / 100.0, c.distance as f32 / 100.0, surround(&ch), crate::loopback::RATE as f32) } else { eq }
             };
+            let outs = outs(&ch);
+            if let (Some(p), Some(outs)) = (self.pipes.get(&pid), &outs) {
+                p.play_on(outs.clone());
+            }
             match self.pipes.get_mut(&pid) {
                 Some(p) if p.key != key => p.set_eq(eq(), key.clone()),
                 Some(_) => {}
                 None => {
-                    let opts = crate::pipe::Options { surround: surround(&ch), ..Default::default() };
+                    let opts = crate::pipe::Options { surround: surround(&ch), outs, ..Default::default() };
                     self.pipes.insert(pid, crate::pipe::Pipe::start_with(crate::pipe::Source::Process(pid), dev, eq(), key.clone(), opts));
                 }
             }
@@ -943,12 +959,31 @@ fn mirror_mute(enabled: bool, last: Option<bool>, now: Option<bool>) -> Option<b
 }
 
 /// Device a channel plays on now, and whether its own device is missing: its device while it is
-/// present; while it is missing, the fallback if that is present, else the Windows default (None).
+/// present; while it is missing, the second one it plays on anyway, or the fallback if that is present, else the
+/// Windows default (None).
 pub fn active_device(c: &Channel, present: impl Fn(&str) -> bool) -> (Option<String>, bool) {
     match &c.device {
-        Some(d) if !present(d) => (c.fallback.clone().filter(|f| present(f)), true),
+        Some(d) if !present(d) => (c.second.clone().filter(|s| present(s)).or_else(|| c.fallback.clone()).clone().filter(|f| present(f)), true),
         d => (d.clone(), false),
     }
+}
+
+/// What open-sonar itself does for Master on a device. `linked`: the one whose Windows volume is Master.
+fn master_on(dev: Option<&String>, linked: Option<&String>, rest: f32, volume: f32) -> f32 {
+    match linked {
+        Some(linked) if dev.is_none_or(|d| d == linked) => 1.0, // Windows applies it
+        Some(_) => rest,
+        None => volume,
+    }
+}
+
+/// The devices a channel with a second one plays on now, with what each has for itself. Empty = it plays on
+/// one device like any channel: no second one, both missing, or the first is "Windows default".
+fn two_devices(c: &Channel, present: impl Fn(&str) -> bool) -> Vec<(String, OutConfig)> {
+    let (Some(first), Some(second)) = (&c.device, &c.second) else { return Vec::new() };
+    let mut list: Vec<_> = [first, second].into_iter().cloned().zip(c.outs.iter().cloned()).filter(|(d, _)| present(d)).collect();
+    list.dedup_by(|a, b| a.0 == b.0);
+    list
 }
 
 /// Until when the page's "Test mic" keeps the processed-mic pipe running.
@@ -1285,6 +1320,32 @@ pub mod tests {
         assert_eq!(active_device(&tv(Some("gone")), present), (None, true), "fallback missing too");
         let back = |d: &str| d == "tv" || d == "hp";
         assert_eq!(active_device(&tv(Some("hp")), back), (Some("tv".into()), false), "TV back on");
+    }
+
+    #[test]
+    fn a_second_device_plays_on_when_the_first_goes() {
+        let out = |volume: f32, delay: u16| OutConfig { volume, delay, ..Default::default() };
+        let c = Channel { device: Some("tv".into()), second: Some("hp".into()), fallback: Some("desk".into()), outs: [out(0.5, 0), out(0.8, 120)], ..Channel::default() };
+        let list = |c: &Channel, there: &[&str]| two_devices(c, |d| there.contains(&d)).into_iter().map(|(d, o)| (d, o.volume, o.delay)).collect::<Vec<_>>();
+        let active = |c: &Channel, there: &[&str]| active_device(c, |d| there.contains(&d));
+        let (tv, hp) = (("tv".to_string(), 0.5, 0), ("hp".to_string(), 0.8, 120));
+        assert_eq!(list(&c, &["tv", "hp", "desk"]), [tv.clone(), hp.clone()]);
+        assert_eq!(list(&c, &["hp", "desk"]), std::slice::from_ref(&hp), "TV off: the headset goes on as it was");
+        assert_eq!(active(&c, &["hp", "desk"]), (Some("hp".into()), true), "and the spare device is not needed");
+        assert_eq!(list(&c, &["tv", "desk"]), [tv]);
+        assert_eq!(list(&c, &["desk"]), []);
+        assert_eq!(active(&c, &["desk"]), (Some("desk".into()), true), "both gone: the spare one, as with one device");
+        assert_eq!(list(&Channel { second: Some("tv".into()), ..c.clone() }, &["tv"]).len(), 1, "the same twice is one");
+        assert!(list(&Channel { second: None, ..c.clone() }, &["tv", "hp"]).is_empty() && list(&Channel { device: None, ..c }, &["tv", "hp"]).is_empty());
+    }
+
+    #[test]
+    fn master_reaches_both_devices() {
+        let (hp, tv) = ("hp".to_string(), "tv".to_string());
+        // The headset is Windows' default output: its own volume is Master, the TV follows through `rest`.
+        assert_eq!((master_on(Some(&hp), Some(&hp), 0.3, 0.5), master_on(Some(&tv), Some(&hp), 0.3, 0.5)), (1.0, 0.3));
+        // No link (a virtual default output): open-sonar does it on both.
+        assert_eq!((master_on(Some(&hp), None, 0.3, 0.5), master_on(Some(&tv), None, 0.3, 0.5)), (0.5, 0.5));
     }
 
     #[test]

@@ -125,6 +125,9 @@
   .appline .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
   .appline .pct { font-size: 12px; color: var(--dim); } .appline select { width: 100%; font-size: 12px; padding: 4px 8px; }
   .forget { display: none; padding: 2px 8px; border-color: transparent; background: none; color: var(--faint); font-size: 16px; } .forget:hover { color: var(--red); }
+  .side .extra.also { grid-template-columns: 1fr minmax(0, 190px); margin-top: 8px; } .two { display: grid; gap: 8px; margin-top: 6px; }
+  .out { display: grid; grid-template-columns: 62px minmax(0, 1fr) 52px; align-items: center; gap: 6px 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel2); font-size: 12px; color: var(--dim); }
+  .out b { grid-column: 1 / 3; color: var(--fg); font-size: 13px; } .out .mute { justify-self: end; } .out output { text-align: right; font-variant-numeric: tabular-nums; }
   .own { grid-column: 2 / -1; display: flex; gap: 8px; } .own select { flex: 1; min-width: 0; color: var(--dim); } .own button { font-size: 12px; padding: 4px 9px; }
   #eqEditor .target { margin-bottom: 8px; font-size: 13px; } .target small { display: block; margin-top: 2px; color: var(--amber); }
   .saved .appline { grid-template-columns: 38px minmax(0, 1fr) 40px 100px 28px; } .saved .forget { display: block; } .saved .vu { display: none; }
@@ -690,7 +693,8 @@ function card(c) {
 function details(c, k, { out, mic, none, who }) {
   const p = k.panel = document.createElement("div"), q = s => p.querySelector(s);
   p.innerHTML = who("div") + (none ? `<span class="note">open-sonar leaves these apps alone. Drag one to a channel, or choose it here.</span>` : `
-    <h4>${mic ? "Listens to" : "Plays on"}</h4><div class="devs"></div><span class="miss"></span>${out ? `<span class="note about"></span><span class="miss odd"></span>` : ""}
+    <h4>${mic ? "Listens to" : "Plays on"}</h4><div class="devs"></div><span class="miss"></span>${out ? `<span class="note about"></span><span class="miss odd"></span>
+      <div class="extra also"><b>Also play on</b><select aria-label="Second output for ${esc(c.label)}"></select></div><div class="two" hidden></div><span class="note twoNote"></span>` : ""}
     <h4>${mic ? "Voice preset" : "Preset"}</h4><div class="line"><div class="pick"><button aria-haspopup="listbox" aria-label="Preset for ${esc(c.label)}"><span></span></button></div><button class="editEq">Edit EQ</button></div>
     <div class="eqslot"></div><span class="note eqOff">Presets and sound effects are turned off. <button>Turn on</button></span>
     ${out ? `<h4>Sound effects</h4>
@@ -732,6 +736,18 @@ function details(c, k, { out, mic, none, who }) {
     k.spat = q(".spat"); k.wide = q(".wide"); k.boost = q(".boost"); k.wideOut = q(".wideOut"); k.boostOut = q(".boostOut"); k.spatNote = q(".spatNote");
     Object.assign(k, { about: q(".about"), odd: q(".odd"), moods: q(".moods"), room: q(".room"), map: q(".map"), dist: q(".dist"), distOut: q(".distOut"), wideName: q(".wideName") });
     guard(k.spat).onchange = () => put({ spatial: k.spat.checked });
+    k.also = guard(q(".also select")); k.two = q(".two"); k.twoNote = q(".twoNote");
+    k.also.onchange = () => { touching.delete(k.also); put({ second: k.also.value || null }); };
+    k.two.innerHTML = [0, 1].map(() => `<div class="out"><b></b><button class="mute"></button>
+      <span>Volume</span><input type="range" min="0" max="100" aria-label="Volume here"><output></output><span>Later by</span><input type="range" min="0" max="500" step="5" aria-label="Delay here in milliseconds"><output></output></div>`).join("");
+    k.outs = [...k.two.children].map((el, i) => {
+      const [vol, late] = el.querySelectorAll("input"), [volOut, lateOut] = el.querySelectorAll("output"), only = b => ({ outs: i ? [{}, b] : [b] });
+      const sendVol = throttled(v => put(only({ volume: v }))), sendLate = throttled(v => put(only({ delay: v }))), mute = el.querySelector(".mute");
+      guard(vol).oninput = () => { setText(volOut, vol.value + "%"); sendVol(vol.value / 100); };
+      guard(late).oninput = () => { setText(lateOut, late.value + " ms"); sendLate(+late.value); };
+      mute.onclick = () => put(only({ muted: !S.channels.find(x => x.id === c.id).outs[i].muted }));
+      return { name: el.querySelector("b"), mute, vol, late, volOut, lateOut };
+    });
     const place = throttled(b => put(b)), boost = throttled(v => put({ boost: v }));
     const move = () => { drawRoom(c.id, k, +k.wide.value, +k.dist.value); place({ width: +k.wide.value, distance: +k.dist.value }); };
     guard(k.wide).oninput = guard(k.dist).oninput = move;
@@ -876,6 +892,18 @@ function renderChannels() {
       const a = active && active.about || S.outputs.filter(d => d.id === S.windowsDefaults.output).map(d => d.about)[0];
       setText(k.about, a ? [aboutDevice(a), a.bits + " bit", a.rate / 1000 + " kHz", a.channels > 2 ? a.channels + " channels" : ""].filter(Boolean).join(" · ") : "");
       setText(k.odd, oddDevice(a, c.spatial));
+      const nameOf = id => { const d = S.outputs.find(d => d.id === id); return d ? shortName(d.name) : "a device that is missing"; }, twice = !!(c.second && c.device && c.second !== c.device);
+      k.also.disabled = !c.device && !c.second;
+      setOptions(k.also, `<option value="">Nothing else</option>` + S.outputs.filter(d => (!d.internal && d.id !== c.device) || d.id === c.second).map(d => `<option value="${esc(d.id)}">${esc(shortName(d.name))}</option>`).join("") + (c.second && !S.outputs.some(d => d.id === c.second) ? `<option value="${esc(c.second)}">Missing device</option>` : ""), c.second);
+      k.two.hidden = !twice;
+      k.outs.forEach((o, i) => {
+        const set = c.outs[i], n = nameOf(i ? c.second : c.device);
+        setText(o.name, n); setHTML(o.mute, ICONS["sound" + (set.muted ? "Off" : "")]); o.mute.className = "mute" + (set.muted ? " muted" : "");
+        o.mute.setAttribute("aria-label", `Mute ${c.label} on ${n}`); o.mute.setAttribute("aria-pressed", set.muted);
+        if (free(o.vol)) { o.vol.value = Math.round(set.volume * 100); setText(o.volOut, o.vol.value + "%"); }
+        if (free(o.late)) { o.late.value = set.delay; setText(o.lateOut, set.delay + " ms"); }
+      });
+      setText(k.twoNote, !c.device ? (c.second ? "Choose a device above, not “Windows default”: only then can a second one play along." : "") : c.second && !S.eq.enabled ? "The second output needs presets and sound effects turned on." : !twice ? "" : !S.outputs.some(d => d.id === c.second) ? "The second device is missing. It joins in again when it is back." : "Both in one room and you hear an echo? Make the one you hear first later until they match. open-sonar cannot know how late a TV is.");
       if (free(k.boost)) { k.boost.value = c.boost; setText(k.boostOut, c.boost ? `+${Math.round(c.boost)} dB` : "off"); }
       setText(k.spatNote, !c.spatial ? "" : a && a.kind !== "headphones" ? "Spatial audio is made for headphones. If you listen on speakers here, leave it off." : c.id === "game" && S.surround.sinkChannels !== 8 ? "Does the game have its own 3D sound (HRTF), like CS2 or Valorant? Use that and leave this off: two at once blur where sounds come from. This game sound is stereo now, so nothing can come from behind. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
     }
