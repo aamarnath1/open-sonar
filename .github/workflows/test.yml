@@ -40,3 +40,4 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
       - run: cargo +stable-x86_64-pc-windows-gnu test --locked
+      - run: cargo +stable-x86_64-pc-windows-gnu test --locked this_windows -- --nocapture

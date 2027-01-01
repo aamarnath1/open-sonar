@@ -147,8 +147,9 @@ mod tests {
         unsafe {
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }
-        if let Err(e) = Policy::new() {
-            panic!("no way to route apps on this Windows: {e}");
-        }
+        let f: IUnknown = unsafe { RoGetActivationFactory(h!("Windows.Media.Internal.AudioPolicyConfig")).unwrap() };
+        println!("Windows 11's: {}, Windows 10's: {}", Policy::from(&f, &IAudioPolicyConfigFactory::IID).is_ok(), Policy::from(&f, &WINDOWS_10).is_ok());
+        println!("captures an app: {}", crate::loopback::works());
+        assert!(Policy::new().is_ok(), "no way to route apps on this Windows");
     }
 }
