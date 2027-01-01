@@ -4,6 +4,8 @@ open-sonar is a standalone Windows audio mixer that replaces SteelSeries GG Sona
 Arctis Nova 7, and runs Apex keyboards. How it works: `docs/DESIGN.md`. Clients use only the HTTP API in
 `docs/API.md`; breaking changes to it are noted there.
 
+What comes next, with what each feature must do before it counts as done: [docs/PLAN.md](docs/PLAN.md).
+
 ## What people want
 
 SteelSeries has no public list of requests: feedback goes through a button inside GG. So this list was put together
