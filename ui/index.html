@@ -923,8 +923,10 @@ function renderChannels() {
     const devs = mic ? S.inputs : S.outputs;
     const active = devs.find(d => d.id === c.activeDevice), activeName = active ? shortName(active.name) : "Windows default";
     const headMuted = mic && S.headset && S.headset.connected && S.headset.micMuted;
-    setHTML(k.sub, headMuted ? "Muted on the headset" : `${devIcon(active && active.name)}<span>${esc(activeName)}</span>`);
-    k.sub.classList.toggle("bad", !!(headMuted || c.deviceMissing)); k.sub.title = c.deviceMissing ? `The chosen device is missing, using ${activeName}` : k.sub.textContent;
+    // The dial silences a channel without moving its slider: say so.
+    const hs = S.headset, dialed = hs && hs.connected && hs[c.id] === 0 ? `Silent: the headset's ChatMix dial is all the way to ${c.id === "game" ? "Chat" : "Game"}` : "";
+    setHTML(k.sub, headMuted ? "Muted on the headset" : dialed ? "ChatMix: silent" : `${devIcon(active && active.name)}<span>${esc(activeName)}</span>`);
+    k.sub.classList.toggle("bad", !!(headMuted || dialed || c.deviceMissing)); k.sub.title = dialed ? dialed : c.deviceMissing ? `The chosen device is missing, using ${activeName}` : k.sub.textContent;
     setText(k.sideSub, c.profile ? c.profile.name : "");
     const choices = [...devs.filter(d => !d.internal || d.id === c.device).map(d => [d.id, shortName(d.name), d.name]), ["", "Windows default"]];
     if (c.deviceMissing) choices.unshift([c.device, "Missing device", "cable"]);

@@ -189,6 +189,9 @@ it again (about 1 s without sound). Your settings stay.
 
 ## No sound? Something odd?
 
+**Game or Chat is silent, but its slider is up?** Look at the ChatMix dial on the headset: all the way to one side, it
+silences the other. It counts for these two channels on any device, also a TV.
+
 **You hear someone twice, or an app ignores its preset?** The app has an output device of its own set, next to Windows'
 default. Set it to Default (Discord: Settings › Voice & Video › Output Device) and join the call again. open-sonar
 leaves such an app without a preset so that nothing plays twice.
