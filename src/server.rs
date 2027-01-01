@@ -1988,6 +1988,8 @@ mod tests {
             (Method::Put, "hotkeys"),
             (Method::Put, "ducking"),
             (Method::Put, "monitor"),
+            (Method::Put, "night"),
+            (Method::Post, "walk"),
             (Method::Put, "surround"),
             (Method::Put, "trials/ducking"),
             (Method::Put, "notifications"),

@@ -427,7 +427,7 @@ CPU (1.5 s sample) / RAM. `open-sonar-cli doctor` prints the same in a terminal.
 The page's "Try it" checklist. State has `trials: {id: {"result": "works"|"problem"|"", "note": "...", "at": "2026-12-21 15:55:44.979"}}`.
 Body `{"result": ..., "note"?: "..."}`. Ids used by the page: micTest, hearMyself, ducking,
 hotkeys, notifications, fallback, devicePin, headsetSettings, onboardEq, mirrorMute, defaults,
-surround, impactNoise, crashRecovery, reboot, longListen. Replies with the full state.
+surround, impactNoise, crashRecovery, reboot, longListen, appPreset, twoOutputs, walk, nightMode. Replies with the full state.
 
 ### `PUT /api/v1/mirror-headset-mute` (stable, added 2026-12-21)
 

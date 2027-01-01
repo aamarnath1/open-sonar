@@ -482,7 +482,8 @@ impl Engine {
                 let app = cfg.app_volume.get(&exe).copied().unwrap_or(1.0);
                 let mix = chatmix(ch, c, headset.as_ref(), &out_names);
                 // On two devices each gets its own part of Master, after the pipe.
-                let two = Some(&s.device_id) == sink.as_ref() && !both[ch].is_empty() && eq_on(&exe, ch, c);
+                // (Not yet while it still has a pipe for one device: that one would be too loud for a moment.)
+                let two = Some(&s.device_id) == sink.as_ref() && !both[ch].is_empty() && eq_on(&exe, ch, c) && self.pipes.get(&s.pid).is_none_or(|p| p.several());
                 let mut volume = app * mix * c.volume * if two { 1.0 } else { master(c.device.as_ref()) };
                 let ducks = crate::duck::applies(&cfg.duck, ch);
                 if two {
@@ -611,6 +612,9 @@ impl Engine {
                 Some(p) if p.key != key => p.set_eq(eq(), key.clone()),
                 Some(_) => {}
                 None => {
+                    if outs.is_some() {
+                        let _ = self.tx.send(Cmd::Wake); // its volume in Windows changes now
+                    }
                     let opts = crate::pipe::Options { surround: surround(&ch), outs, ..Default::default() };
                     self.pipes.insert(pid, crate::pipe::Pipe::start_with(crate::pipe::Source::Process(pid), dev, eq(), key.clone(), opts));
                 }

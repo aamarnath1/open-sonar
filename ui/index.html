@@ -1242,6 +1242,10 @@ const TRIALS = [
   { id: "impactNoise", title: "Click / bump reduction", how: "Turn on impact noise reduction in your mic profile; type on the keyboard during Mic test: clicks should be much quieter." },
   { id: "crashRecovery", title: "Crash recovery", how: "In PowerShell: Stop-Process -Name open-sonar (the mixer, not the watchdog). It should come back within a few seconds." },
   { id: "reboot", title: "After a reboot", how: "Restart Windows: open-sonar starts by itself and routing is still on." },
+  { id: "appPreset", title: "A preset per game", how: "Mixer › Game › Apps: give a game a preset of its own (lots of bass). Start it from its launcher, and press Alt+Tab: the sound stays, and another app in Game keeps the channel's." },
+  { id: "twoOutputs", title: "Two outputs at once", how: "Mixer › Media › Also play on: pick the TV. Play music, move Later by until the echo is gone, move Master, then turn the TV off: the headset goes on." },
+  { id: "walk", title: "Walking test sound", how: "Mixer › Game › Spatial audio › Hear it walk: the steps are where the dot is, and the sliders change them." },
+  { id: "nightMode", title: "Night mode", how: "Turn it on and play a film or a game: whispers get louder, explosions quieter, and pauses do not hiss.", on: () => S.night.enabled, set: v => act("PUT", "/api/v1/night", { enabled: v }) },
   { id: "longListen", title: "An hour of music", how: "Music through the EQ for about an hour: no clicks or drop-outs." },
 ];
 const tryEls = {};

@@ -16,9 +16,19 @@ These are guesses today. Each is measured before anything is built on it, and th
 | M1 | A key hook and today's key listener work side by side, and a game sees only the new key | Test program and a separate raw key logger, with our window in front and not | How K1 is built, or whether remaps can reach games |
 | M2 | One frame of key colors takes 30-50 ms by cable and 70-100 ms by receiver | 300 frames per link: half and 95% values, retries; again with a moving screen | Frame rate of L1 |
 | M3 | Moving lights cost clearly more battery than still ones | Battery level over equal times, still and moving, on the receiver | What L1 does without the cable. **No decision before this** |
-| M4 | Two devices stay together by resampling up to 0.5% | Headset and TV for 2 hours: gaps, queue length, one unplugged midway | Whether S7 can go ahead as planned |
+| M4 | Two devices stay together by resampling up to 0.5% | Headset and TV for 2 hours: gaps, queue length, one unplugged midway. **So far (2026-12-31), without headset and TV:** see below | Whether S7 can go ahead as planned: **yes** |
 | M5 | A Gen 2 headset keeps three separate equalizers | Read only, twice, GG closed | H1, and whether today's Onboard EQ does anything |
 | M6 | Rapid trigger works on the Apex Pro TKL Wireless Gen 3 | Count presses while easing a held key | G1 |
+
+**M4 so far.** `open-sonar-cli two-outputs <name> <name> [minutes]` plays one hum that nobody hears on two devices and counts.
+
+| What | Gaps | Sound in hand |
+|---|---|---|
+| Simulated, 10 minutes, clocks 600 ppm apart, one 200 ms later | 0 | They stay 200 ms apart, within 10 ms |
+| Silent device and a monitor (HDMI), 12 minutes, with builds and tests running | 1, in the first minute | 33-43 and 26-39 ms, steady after 2 minutes |
+| Realtek digital and another monitor, 1 minute | 0 | 30-40 ms |
+| One of two closed, opened again and replaced by one that does not exist, 4 times | 0 on the other | |
+| **Headset and TV, 2 hours, one unplugged** | **to do, by hand** | |
 
 ## Every story is done when
 
@@ -130,11 +140,12 @@ These are guesses today. Each is measured before anything is built on it, and th
 **Order:** the app's preset, then the one for the device, then the channel's.
 
 **Accept when**
-- [ ] Two apps in one channel measure as two different curves.
-- [ ] Alt+Tab changes nothing. Changing a preset does not click.
-- [ ] The editor always names what it changes: the channel's sound or this app's.
-- [ ] Deleting a preset or moving the app to another channel falls back to the channel's.
-- [ ] A game started by a launcher gets its own preset, also while the launcher plays.
+- [x] Two apps in one channel measure as two different curves.
+- [x] Alt+Tab changes nothing. Changing a preset does not click.
+- [x] The editor always names what it changes: the channel's sound or this app's.
+- [x] Deleting a preset or moving the app to another channel falls back to the channel's.
+- [ ] A game started by a launcher gets its own preset, also while the launcher plays. *(Measured: the game can be
+  captured alone, a launcher only together with its game. So the launcher plays without a preset meanwhile. To try with a real launcher.)*
 
 **Cannot:** an app that already plays may switch only when it opens its sound again.
 
@@ -142,8 +153,8 @@ These are guesses today. Each is measured before anything is built on it, and th
 **Does:** brings quiet sounds up and loud ones down right away, for late hours. One switch and a strength. Replaces Smart volume while it is on.
 
 **Accept when**
-- [ ] A test with quiet and loud parts 30 dB apart ends within 12 dB at full strength.
-- [ ] Silence and hiss are not raised. Editing the EQ meanwhile makes no jump in loudness.
+- [x] A test with quiet and loud parts 30 dB apart ends within 12 dB at full strength.
+- [x] Silence and hiss are not raised. Editing the EQ meanwhile makes no jump in loudness.
 
 **Cannot:** a loud game does not turn music down; each app is handled by itself.
 
@@ -151,16 +162,16 @@ These are guesses today. Each is measured before anything is built on it, and th
 **Does:** left/right balance per channel, and mono for people who hear with one ear.
 
 **Accept when**
-- [ ] Balance only makes a side quieter, never louder. The middle changes nothing.
-- [ ] Mono is the same in both ears and turns spatial audio off for that channel, and the page says so.
+- [x] Balance only makes a side quieter, never louder. The middle changes nothing.
+- [x] Mono is the same in both ears and turns spatial audio off for that channel, and the page says so.
 
 ### S4. Walking test sound (0.10)
 **Does:** footsteps that walk around you, played through the channel's real settings, with a dot on the map.
 
 **Accept when**
-- [ ] The dot and the sound agree. You hear a slider's change while it walks.
-- [ ] It follows the channel's volume, mute and device, and stops when you leave the page.
-- [ ] In stereo mode it walks only from left to right, and the page says why.
+- [x] The dot and the sound agree. You hear a slider's change while it walks.
+- [x] It follows the channel's volume, mute and device, and stops when you leave the page.
+- [x] In stereo mode it walks only from left to right, and the page says why.
 
 ### S5. Tell when an app skips the EQ (0.11)
 **Does:** a small mark on the app with the likely reason and what to do.
@@ -184,7 +195,7 @@ These are guesses today. Each is measured before anything is built on it, and th
 
 **Accept when**
 - [ ] No gap that can be heard in 2 hours on headset and TV.
-- [ ] Unplugging one does not interrupt the other. Master moves both.
+- [ ] Unplugging one does not interrupt the other. Master moves both. *(Both measured, but no plug was pulled yet.)*
 - [ ] A delay slider (0-500 ms) lines them up by ear.
 
 **Cannot:** know how late a TV is. In one room you hear an echo until you set the delay.
