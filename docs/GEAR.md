@@ -84,7 +84,7 @@ Importing reads GG's `apps\engine\db\database.db`, table `configurations`, read-
 
 ## Headset EQ (Nova 7 Gen 2)
 
-**Nothing here was tried on a 22a1 yet.** The headset is described as having three EQs of its own, numbered 0 = 2.4 GHz,
+**Reading was tried on a 22a1 (2026-12-31) and fits: ten bands each, all flat, named "Flat". Writing was not tried yet.** The headset is described as having three EQs of its own, numbered 0 = 2.4 GHz,
 1 = Bluetooth, 2 = mic. Only `src/headset_eq.rs` uses this, only for 22a1, 227e, 229e, 22a5, 22a9 and 22ad (the ids
 both sources list and open-sonar knows), and only when someone runs a hands-on test ([HANDS-ON.md](HANDS-ON.md)).
 

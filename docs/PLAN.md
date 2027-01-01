@@ -17,7 +17,7 @@ These are guesses today. Each is measured before anything is built on it, and th
 | M2 | One frame of key colors takes 30-50 ms by cable and 70-100 ms by receiver | 300 frames per link: half and 95% values, retries; again with a moving screen | Frame rate of L1 |
 | M3 | Moving lights cost clearly more battery than still ones | Battery level over equal times, still and moving, on the receiver | What L1 does without the cable. **No decision before this** |
 | M4 | Two devices stay together by resampling up to 0.5% | Headset and TV for 2 hours: gaps, queue length, one unplugged midway. **So far (2026-12-31), without headset and TV:** see below | Whether S7 can go ahead as planned: **yes** |
-| M5 | A Gen 2 headset keeps three separate equalizers | Read only, twice, GG closed | H1, and whether today's Onboard EQ does anything |
+| M5 | A Gen 2 headset keeps three separate equalizers | Read only, twice, GG closed. **Measured 2026-12-31 on a 22a1: right.** Three of ten bands each, both readings the same | H1 can go on. The old Onboard EQ had the wrong format and is no longer sent there |
 | M6 | Rapid trigger works on the Apex Pro TKL Wireless Gen 3 | Count presses while easing a held key | G1 |
 
 **M1, measured 2026-12-31** with F13 (pressed by the test) and F14 (sent instead), 200 presses per row, in a program with
@@ -44,7 +44,8 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 | Silent device and a monitor (HDMI), 12 minutes, with builds and tests running | 1, in the first minute | 33-43 and 26-39 ms, steady after 2 minutes |
 | Realtek digital and another monitor, 1 minute | 0 | 30-40 ms |
 | One of two closed, opened again and replaced by one that does not exist, 4 times | 0 on the other | |
-| **Headset and TV, 2 hours, one unplugged** | **to do, by hand** | |
+| Headset and TV, 2 hours, on a PC in use, nothing unplugged | 2 on the headset, 3 on the TV. One hit both at once, and in another minute both had 370 ms to catch up: the PC was late, not their clocks | 25-46 and 24-50 ms otherwise, no drift |
+| **The same with one unplugged** | **to do, by hand** | |
 
 ## Every story is done when
 
@@ -66,7 +67,7 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 **How:** a new `src/remap.rs` with a low-level keyboard hook on its own thread. The hook only looks up a table; a second thread sends the keys.
 
 **Accept when**
-- [ ] A mapped to B gives exactly one B down and one B up, and no A, in Notepad and in a raw key logger. *Raw key logger: yes, with F13 and F14. Notepad: by hand.*
+- [ ] A mapped to B gives exactly one B down and one B up, and no A, in Notepad and in a raw key logger. *Raw key logger: yes, with F13 and F14. In the running app, right Ctrl to F14: 200 of 200, none stuck, right Ctrl never seen, 0.7 ms (half) and 1.2 ms (99 of 100). Notepad: by hand.*
 - [x] 1,000 presses with profile switches while keys are held leave no key stuck. *1,000 down, 1,000 up in the logger.*
 - [x] Quitting, pausing or killing open-sonar gives every key back at once. *Pause and quit 1-3 ms; after a kill, the watchdog's release 2-12 ms.*
 - [ ] The hook answers within 1 ms in 99 of 100 presses. It comes back by itself after sleep. *Answers in 0.03 ms (99 of 100), slowest 0.1 ms. A hook that was taken away is back within 5 s. Real sleep: by hand.*
@@ -82,7 +83,7 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 
 **Accept when**
 - [ ] Each kind works from a normal app and from a full-screen game.
-- [ ] An app that no longer exists shows a message and does nothing else.
+- [x] An app that no longer exists shows a message and does nothing else.
 - [x] Two uses of the same key are refused with a reason. Today's hotkeys keep working. *Also on a remapped key: with Ctrl+Alt held it stays itself.*
 
 ### K3. Macros (0.11)
@@ -210,7 +211,7 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 **Does:** a channel plays on two devices, for example headset and TV, each with its own volume, mute and delay.
 
 **Accept when**
-- [ ] No gap that can be heard in 2 hours on headset and TV.
+- [ ] No gap that can be heard in 2 hours on headset and TV. *(5 short ones counted, see M4; whether they can be heard is open.)*
 - [ ] Unplugging one does not interrupt the other. Master moves both. *(Both measured, but no plug was pulled yet.)*
 - [ ] A delay slider (0-500 ms) lines them up by ear.
 
