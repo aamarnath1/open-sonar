@@ -1220,7 +1220,7 @@ function renderTop() {
   if (free($("shortcutLights"))) $("shortcutLights").checked = !!S.shortcutLights;
   if (free($("look"))) $("look").value = localStorage.look || "";
   renderLooks();
-  const eqOpts = `<option value="">Pick a profile…</option>` + ["game", "chat", "media", "aux"].flatMap(ch => (P[ch] || []).filter(p => !p.preset).map(p => `<option value="${ch}/${esc(p.id)}">${cap(ch)}: ${esc(p.name)}</option>`)).join("");
+  const eqOpts = `<option value="">Pick a profile…</option>` + ["game", "chat", "media", "aux"].flatMap(ch => (P[ch] || []).filter(p => !p.preset || p.id === ((S.channels.find(c => c.id === ch) || {}).profile || {}).id).map(p => `<option value="${ch}/${esc(p.id)}">${cap(ch)}: ${esc(p.name)}</option>`)).join("");
   setOptions($("hsEqProfile"), eqOpts, free($("hsEqProfile")) ? $("hsEqProfile").value : undefined);
   if (S.hotkeys) {
     if (free($("hkOn"))) $("hkOn").checked = S.hotkeys.enabled;

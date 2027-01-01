@@ -121,7 +121,7 @@ calls). It says when the Mic channel uses another microphone, and can switch it 
 open-sonar remembers these and sends them again whenever the headset turns on. They can't be changed while
 SteelSeries GG is running.
 
-**EQ in the headset** (untested) writes the EQ bands of one of your profiles into the headset itself, so they also work
+**EQ in the headset** (untested) writes the EQ bands of one of your profiles, or of a preset a channel uses now, into the headset itself, so they also work
 without the PC; **Flat** resets it. A Nova 7 Gen 2 keeps one for the PC and one for Bluetooth. Sound from the PC gets
 the headset's EQ on top of your mixer presets, so keep the one for the PC flat if you use those.
 
