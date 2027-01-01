@@ -24,6 +24,7 @@ mod duck;
 mod engine;
 mod gear;
 mod headset;
+mod headset_eq;
 mod hid;
 mod hotkeys;
 mod icon;
