@@ -235,7 +235,7 @@ impl Settings {
 pub struct Headset {
     hid: Hid,
     percent: bool,
-    pid: u16,
+    pub pid: u16,
 }
 
 impl std::ops::Deref for Headset {

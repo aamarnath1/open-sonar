@@ -628,7 +628,7 @@ pub struct HeadsetConfig {
 }
 
 /// Onboard EQ command: `33` + 10 bands, each 0x14 + gain x 2 (0x00 = -10 dB, 0x28 = +10 dB).
-/// Byte layout from HeadsetControl's notes; not yet confirmed on this headset.
+/// Byte layout from HeadsetControl's notes; untested, and not what a Gen 2 headset uses (headset_eq.rs).
 pub fn eq_command(bands: &[f32]) -> Vec<u8> {
     std::iter::once(0x33).chain((0..10).map(|i| (20.0 + bands.get(i).copied().unwrap_or(0.0).clamp(-10.0, 10.0) * 2.0).round() as u8)).collect()
 }

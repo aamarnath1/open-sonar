@@ -82,6 +82,33 @@ Importing reads GG's `apps\engine\db\database.db`, table `configurations`, read-
 - Rapid trigger is offered for 1644 and 1646 only and marked untested. Nothing is sent for it unless it was turned on
   once. Rapid tap and the second actuation point are not touched.
 
+## Headset EQ (Nova 7 Gen 2)
+
+**Nothing here was tried on a 22a1 yet.** The headset is described as having three EQs of its own, numbered 0 = 2.4 GHz,
+1 = Bluetooth, 2 = mic. Only `src/headset_eq.rs` uses this, only for 22a1, 227e, 229e, 22a5, 22a9 and 22ad (the ids
+both sources list and open-sonar knows), and only when someone runs a hands-on test ([HANDS-ON.md](HANDS-ON.md)).
+
+| Command | | Answer |
+| --- | --- | --- |
+| `A6 slot` | read the preset's name | `A6 slot type name` |
+| `32 slot` | read its ten bands | `32 slot`, then 10 x 6 bytes |
+| `A7 slot type name` | write the name; type 0 = one of the headset's presets, 1 = custom | |
+| `33 slot`, then 10 x 6 bytes | write the bands | |
+| `27` | use what was written | |
+
+One band is 6 bytes: frequency in Hz (2 bytes, low byte first), filter (1 peak, 4 low shelf, 5 high shelf), gain in
+tenths of a dB (signed, at most 12 dB), and Q x 1000 (2 bytes, low byte first).
+
+- **How sure this is:** a Nova 7P Gen 2 (2298) answered both questions this way, kept a custom curve written this way
+  and its owner heard it ([Arctis-Sound-Manager issue 146](https://github.com/loteran/Arctis-Sound-Manager/issues/146)).
+  The same family is said to use the same format. Writing to slots 1 and 2 was not reported by anyone.
+- **The sources disagree once:** Linux-Arctis-Manager sends the frequency high byte first. The answers of the real headset
+  have the low byte first, so that is used here.
+- 2258 is left out: one source calls it Gen 2, the other the older model.
+- Whether the curve survives turning the headset off is not known. `09` (save to flash) is not sent for it.
+- The "Onboard EQ" on the page sends the older format, `33` and ten single bytes. On a Gen 2 headset its first
+  gain would be read as a slot that does not exist.
+
 ## Adding or confirming a device
 
 1. Run `open-sonar gear` and note the name and ids.
@@ -95,6 +122,9 @@ Importing reads GG's `apps\engine\db\database.db`, table `configurations`, read-
 Do not send commands you have not seen documented or captured: some opcodes erase or flash firmware.
 
 ## Sources
+
+The headset EQ format comes from [Linux-Arctis-Manager](https://github.com/elegos/Linux-Arctis-Manager) and
+[Arctis-Sound-Manager](https://github.com/loteran/Arctis-Sound-Manager). Both are GPL: only the facts were taken, no code.
 
 The rapid trigger commands come from [steelmc](https://github.com/milescoviello/steelmc) (MIT), which does not claim to
 have tried them on this keyboard. Its values for colors, actuation and battery are the same as the ones that work here.

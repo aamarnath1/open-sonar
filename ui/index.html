@@ -377,8 +377,9 @@ setLook(); prefersLight.onchange = setLook;
         <button id="hsMicEq" title="Presets, EQ, noise reduction and noise gate, on the Mixer page">Voice preset and noise reduction…</button></section>
       <section><h4>Sound</h4>
         <label title="Keeps sudden loud sounds down"><input type="checkbox" data-hs="volumeLimiter"> Volume limiter</label>
-        <div class="line">Onboard EQ <select id="hsEqProfile"></select></div>
-        <div class="line"><button id="hsEqWrite" title="Write this profile's 10 bands to the headset">Write to headset</button><button id="hsEqFlat">Flat</button></div></section>
+        <div class="line"><span>Onboard EQ <span class="beta">untested</span></span> <select id="hsEqProfile"></select></div>
+        <div class="line"><button id="hsEqWrite" title="Write this profile's 10 bands to the headset">Write to headset</button><button id="hsEqFlat">Flat</button></div>
+        <span class="note">Not confirmed on any headset. On a Nova 7 Gen 2 it probably does nothing: that one seems to use another format.</span></section>
       <section><h4>Power and Bluetooth</h4>
         <label>Turn off when unused <select data-hs="autoOffMinutes"></select></label>
         <label title="On: Bluetooth starts together with the headset. Off: press the headset's Bluetooth button to start it."><input type="checkbox" data-hs="bluetoothOnStart"> Bluetooth on at start</label>
@@ -1139,7 +1140,7 @@ const TRIALS = [
   { id: "fallback", title: "TV off → headset", how: "Mixer › Media › More options: if the device is missing, use the Nova 7. Then, play on the TV, turn the TV off: sound moves to the headset, and back when the TV is on." },
   { id: "devicePin", title: "Profile per device", how: "On Media while on the TV, pick a preset and tick 'Always use this preset' (More options). Switch to the Nova 7: its own profile comes back." },
   { id: "headsetSettings", title: "Headset settings", how: "Change sidetone / mic light / auto-off in My gear; turn the headset off and on: they stay." },
-  { id: "onboardEq", title: "Headset onboard EQ", how: "My gear › headset › Onboard EQ: write a strong profile (e.g. lots of bass), listen, then Flat." },
+  { id: "onboardEq", title: "Headset onboard EQ (untested)", how: "My gear › headset › Onboard EQ: write a strong profile (e.g. lots of bass), listen, then Flat." },
   { id: "keyColor", title: "Keyboard colors", how: "Quit GG. My gear › your keyboard: pick a color for all keys, then press WASD and pick another." },
   { id: "keyActuation", title: "Key actuation", how: "Quit GG. My gear › Actuation: set A to 3.6 mm and S to 0.4 mm. A should need almost a full press, S a light touch. Then set both back to 1.8." },
   { id: "mirrorMute", title: "Headset mute button", how: "Press the mute button on the headset: the Mic row should turn red.", on: () => S.mirrorHeadsetMute, set: v => act("PUT", "/api/v1/mirror-headset-mute", { enabled: v }) },

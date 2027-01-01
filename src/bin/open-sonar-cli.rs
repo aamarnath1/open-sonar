@@ -3,6 +3,13 @@
 //! neither waits for it nor shows or captures its output. This tiny console program runs the
 //! open-sonar.exe next to it with the same arguments and the same console, and waits for it.
 
+use windows::Win32::{Foundation::BOOL, System::Console::SetConsoleCtrlHandler};
+
+/// Ctrl+C is for open-sonar.exe: this waits until it is done, so the prompt does not come back before.
+unsafe extern "system" fn wait(_: u32) -> BOOL {
+    true.into()
+}
+
 fn main() {
     let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("open-sonar.exe")));
     let Some(exe) = exe.filter(|p| p.exists()) else {
@@ -13,6 +20,9 @@ fn main() {
     if args.is_empty() {
         eprintln!("usage: open-sonar-cli doctor | --version | devices | sessions | headset | restore-pins | ...");
         std::process::exit(2);
+    }
+    if args[0] == "test" {
+        let _ = unsafe { SetConsoleCtrlHandler(Some(wait), true) };
     }
     match std::process::Command::new(exe).args(&args).status() {
         Ok(s) => std::process::exit(s.code().unwrap_or(1)),

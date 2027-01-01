@@ -11,12 +11,14 @@
 //!                                         name contains <name> (or exact id), or reset to Default
 //!   open-sonar headset                    Nova 7 battery and ChatMix dial (read-only)
 //!   open-sonar gear                       SteelSeries devices that are plugged in (read-only)
+//!   open-sonar test [name]                hands-on tests that send to the keyboard or headset (bench.rs)
 
 #![windows_subsystem = "windows"]
 
 #[macro_use]
 mod log;
 mod audio;
+mod bench;
 mod config;
 mod doctor;
 mod dsp;
@@ -24,6 +26,7 @@ mod duck;
 mod engine;
 mod gear;
 mod headset;
+mod headset_eq;
 mod hid;
 mod hotkeys;
 mod icon;
@@ -55,12 +58,15 @@ fn main() {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["watchdog", pid] => return watchdog::run(pid.parse().unwrap_or(0)),
         ["restore-pins"] => return watchdog::restore_pins(),
-        ["quit"] => return quit(false),
+        ["quit"] => return quit_or_exit(false),
         ["check"] => return check(),
-        ["quit", "reset"] => return quit(true),
+        ["quit", "reset"] => return quit_or_exit(true),
         _ => {}
     }
     console();
+    if let Some(("test", rest)) = args.split_first().map(|(a, rest)| (a.as_str(), rest)) {
+        std::process::exit(bench::run(rest));
+    }
     if matches!(args.as_slice(), [a] if a == "doctor") {
         return doctor::cli();
     }
@@ -91,9 +97,16 @@ fn check() {
     std::process::exit(1);
 }
 
+fn quit_or_exit(reset: bool) {
+    if !quit(reset) {
+        log!("quit: open-sonar is still running after 10 s");
+        std::process::exit(1);
+    }
+}
+
 /// Quit the open-sonar that is running and wait until its exe can be replaced (used by the installer).
-/// With `reset` every app first goes back to the device it had before open-sonar.
-fn quit(reset: bool) {
+/// With `reset` every app first goes back to the device it had before open-sonar. False: it still runs.
+fn quit(reset: bool) -> bool {
     use std::io::{Read, Write};
     use std::time::Duration;
     let port = config::Config::load().unwrap_or_default().port;
@@ -109,12 +122,11 @@ fn quit(reset: bool) {
     post("quit");
     for _ in 0..100 {
         if audio::process_pids("open-sonar.exe").iter().all(|pid| *pid == std::process::id()) {
-            return;
+            return true;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    log!("quit: open-sonar is still running after 10 s");
-    std::process::exit(1);
+    false
 }
 
 fn serve() {
