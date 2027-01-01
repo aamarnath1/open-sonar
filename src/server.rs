@@ -882,6 +882,9 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             let cmd = crate::config::eq_command(&bands);
             {
                 let mut st = crate::lock(state);
+                if st.headset.as_ref().is_some_and(|h| !h.settings.onboard_eq) {
+                    return Err((409, "open-sonar cannot write this headset's onboard EQ yet: a Gen 2 stores it in another way".into()));
+                }
                 st.config.headset.eq_bands = Some(bands.iter().map(|b| b.clamp(-10.0, 10.0)).collect());
                 st.config.headset.eq_name = Some(name.clone());
                 st.config.save();

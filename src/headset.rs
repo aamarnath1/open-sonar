@@ -95,6 +95,8 @@ fn watch(state: State, tx: Sender<Cmd>) {
                 was_on = s.connected;
                 unread |= !writes.is_empty();
                 writes.retain(|w| has_bluetooth(h.pid) || !matches!(w[0], 0xb2 | 0xb3));
+                // To a Gen 2 the same command means something else: the first gain would be a memory's number.
+                writes.retain(|w| !crate::headset_eq::gen2(h.pid) || w[0] != 0x33);
                 // Changed while the headset is off: save once it is on and has the stored settings.
                 if !s.connected && writes.iter().any(|w| w[0] == SAVE) {
                     queue_writes(vec![vec![SAVE]]);
@@ -125,7 +127,7 @@ fn watch(state: State, tx: Sender<Cmd>) {
                 s.settings.mic_led_brightness = stored.mic_led_brightness.or(s.settings.mic_led_brightness);
                 s.settings.bluetooth_on_start = stored.bluetooth_on_start.or(s.settings.bluetooth_on_start);
                 s.settings.bluetooth_call_sound = stored.bluetooth_call_sound.or(s.settings.bluetooth_call_sound);
-                if stored.eq_name.is_some() {
+                if stored.eq_name.is_some() && s.settings.onboard_eq {
                     s.settings.eq_preset = stored.eq_name.clone();
                 }
                 let moved = st.headset.as_ref().is_none_or(|o| (o.connected, o.game, o.chat, o.mic_muted) != (s.connected, s.game, s.chat, s.mic_muted));
@@ -213,6 +215,8 @@ pub struct Settings {
     pub bluetooth_on_start: Option<bool>,
     /// Game sound during a Bluetooth call: 0 unchanged, 1 lowered by 12 dB, 2 muted. As above.
     pub bluetooth_call_sound: Option<u8>,
+    /// open-sonar can write this model's onboard EQ.
+    pub onboard_eq: bool,
     /// Onboard EQ preset name. From GG's database.
     pub eq_preset: Option<String>,
     /// false while GG is running: open-sonar only reads these.
@@ -277,7 +281,7 @@ impl Headset {
     /// r[1] mic volume, r[2] sidetone, r[3] limiter; checked against GG's stored values on a
     /// 0x22A1 dongle), the rest from GG's database.
     pub fn settings(&self) -> Settings {
-        let mut s = Settings { has_bluetooth: has_bluetooth(self.pid), ..Default::default() };
+        let mut s = Settings { has_bluetooth: has_bluetooth(self.pid), onboard_eq: !crate::headset_eq::gen2(self.pid), ..Default::default() };
         if let Ok(r) = self.request(0x20) {
             s.mic_volume = Some(r[1].min(7));
             s.sidetone = Some(r[2].min(3));

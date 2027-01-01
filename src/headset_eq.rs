@@ -10,6 +10,10 @@ use std::time::Duration;
 /// Models both sources list with this format. Nothing here is sent to any other.
 const GEN2: [u16; 6] = [0x22a1, 0x227e, 0x229e, 0x22a5, 0x22a9, 0x22ad];
 
+pub fn gen2(pid: u16) -> bool {
+    GEN2.contains(&pid)
+}
+
 pub const SLOTS: [&str; 3] = ["2.4 GHz", "Bluetooth", "mic"];
 
 const READ_BANDS: u8 = 0x32;

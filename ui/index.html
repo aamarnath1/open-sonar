@@ -384,7 +384,7 @@ setLook(); prefersLight.onchange = setLook;
         <button id="hsMicEq" title="Presets, EQ, noise reduction and noise gate, on the Mixer page">Voice preset and noise reduction…</button></section>
       <section><h4>Sound</h4>
         <label title="Keeps sudden loud sounds down"><input type="checkbox" data-hs="volumeLimiter"> Volume limiter</label>
-        <div class="line"><span>Onboard EQ <span class="beta">untested</span></span> <select id="hsEqProfile"></select></div>
+        <div class="line" id="hsEq"><span>Onboard EQ <span class="beta">untested</span></span> <select id="hsEqProfile"></select></div>
         <div class="line"><button id="hsEqWrite" title="Write this profile's 10 bands to the headset">Write to headset</button><button id="hsEqFlat">Flat</button></div>
         <span class="note">Not confirmed on any headset. On a Nova 7 Gen 2 it probably does nothing: that one seems to use another format.</span></section>
       <section><h4>Power and Bluetooth</h4>
@@ -1084,7 +1084,8 @@ function renderTop() {
   const hs = h && h.settings;
   setText($("hsSettings"), !h ? "No Arctis Nova 7 dongle found." : !h.connected ? "Headset is off: changes are sent when it comes on." :
     (hs.eqPreset ? `Onboard EQ: ${hs.eqPreset}. ` : "") + (hs.writable ? "" : "SteelSeries GG is running, so these are read-only. Quit GG to change them here."));
-  $("hsEqWrite").disabled = $("hsEqFlat").disabled = !hs || !hs.writable;
+  $("hsEq").title = hs && !hs.onboardEq ? "Not for your headset yet: a Nova 7 Gen 2 stores its EQ in another way, which is being tested." : "";
+  $("hsEqWrite").disabled = $("hsEqFlat").disabled = $("hsEqProfile").disabled = !hs || !hs.writable || !hs.onboardEq;
   document.querySelectorAll("[data-hs]").forEach(el => {
     el.disabled = !hs || !hs.writable;
     if (el.dataset.hs.startsWith("bluetooth")) el.parentElement.style.display = hs && hs.hasBluetooth ? "" : "none";

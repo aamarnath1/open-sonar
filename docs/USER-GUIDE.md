@@ -102,7 +102,7 @@ an icon and a name for each of your devices.
 (limiter, onboard EQ), and power and Bluetooth (auto-off, Bluetooth on at start, PC sound during phone
 calls). It says when the Mic channel uses another microphone, and can switch it to the headset's.
 **Voice sound and noise reduction** opens the Mic channel's sound profile in the mixer.
-**Onboard EQ** (untested, and probably without effect on a Nova 7 Gen 2) writes one of your profiles into the
+**Onboard EQ** (untested, and not for a Nova 7 Gen 2 yet) writes one of your profiles into the
 headset itself; **Flat** resets it. open-sonar
 remembers these and sends them again whenever the headset turns on. They can't be changed while
 SteelSeries GG is running.
