@@ -13,12 +13,28 @@ These are guesses today. Each is measured before anything is built on it, and th
 
 | | Guess | How it is measured | What it decides |
 |---|---|---|---|
-| M1 | A key hook and today's key listener work side by side, and a game sees only the new key | Test program and a separate raw key logger, with our window in front and not | How K1 is built, or whether remaps can reach games |
+| M1 | A key hook and today's key listener work side by side, and a game sees only the new key | Test program and a separate raw key logger, with our window in front and not | How K1 is built, or whether remaps can reach games. **Measured 2026-12-31: right, except while a window of our own is in front** (below) |
 | M2 | One frame of key colors takes 30-50 ms by cable and 70-100 ms by receiver | 300 frames per link: half and 95% values, retries; again with a moving screen | Frame rate of L1 |
 | M3 | Moving lights cost clearly more battery than still ones | Battery level over equal times, still and moving, on the receiver | What L1 does without the cable. **No decision before this** |
 | M4 | Two devices stay together by resampling up to 0.5% | Headset and TV for 2 hours: gaps, queue length, one unplugged midway | Whether S7 can go ahead as planned |
 | M5 | A Gen 2 headset keeps three separate equalizers | Read only, twice, GG closed | H1, and whether today's Onboard EQ does anything |
 | M6 | Rapid trigger works on the Apex Pro TKL Wireless Gen 3 | Count presses while easing a held key | G1 |
+
+**M1, measured 2026-12-31** with F13 (pressed by the test) and F14 (sent instead), 200 presses per row, in a program with
+a hook and a Raw Input listener like the one in `keys.rs`. The "game" is another process that logs Raw Input.
+
+| In front | Hook and listener in our program | The game sees | The hook is called |
+|---|---|---|---|
+| The game | both, started in either order | F14 200 down, 200 up; no F13 | 200 of 200 |
+| Our window | hook only | F14 200 down, 200 up; no F13 | 200 of 200 |
+| Our window | both, in either order, also without listening in the background | F13 200 down, 200 up; **no F14** | **never** |
+
+The hook's own part took 3 µs (half) and 13-16 µs (99 of 100) with the game in front; F13 pressed to F14 in the game 0.5-0.7 ms
+(half) and 1.0-3.2 ms (99 of 100). Our own listener sees only F14, like the game.
+
+What follows: hook and listener stay in one process. open-sonar has no window of its own in front except while the tray
+menu is open, so remaps pause only then, and held keys are let go. L2 cannot learn a remapped key from `keys.rs`, only what
+it became; it has to ask `remap.rs`. Not measured: a real key press (the test sends its own) and a real game.
 
 ## Every story is done when
 
