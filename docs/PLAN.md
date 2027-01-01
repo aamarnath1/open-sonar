@@ -13,12 +13,28 @@ These are guesses today. Each is measured before anything is built on it, and th
 
 | | Guess | How it is measured | What it decides |
 |---|---|---|---|
-| M1 | A key hook and today's key listener work side by side, and a game sees only the new key | Test program and a separate raw key logger, with our window in front and not | How K1 is built, or whether remaps can reach games |
+| M1 | A key hook and today's key listener work side by side, and a game sees only the new key | Test program and a separate raw key logger, with our window in front and not | How K1 is built, or whether remaps can reach games. **Measured 2026-12-31: right, except while a window of our own is in front** (below) |
 | M2 | One frame of key colors takes 30-50 ms by cable and 70-100 ms by receiver | 300 frames per link: half and 95% values, retries; again with a moving screen | Frame rate of L1 |
 | M3 | Moving lights cost clearly more battery than still ones | Battery level over equal times, still and moving, on the receiver | What L1 does without the cable. **No decision before this** |
 | M4 | Two devices stay together by resampling up to 0.5% | Headset and TV for 2 hours: gaps, queue length, one unplugged midway | Whether S7 can go ahead as planned |
 | M5 | A Gen 2 headset keeps three separate equalizers | Read only, twice, GG closed | H1, and whether today's Onboard EQ does anything |
 | M6 | Rapid trigger works on the Apex Pro TKL Wireless Gen 3 | Count presses while easing a held key | G1 |
+
+**M1, measured 2026-12-31** with F13 (pressed by the test) and F14 (sent instead), 200 presses per row, in a program with
+a hook and a Raw Input listener like the one in `keys.rs`. The "game" is another process that logs Raw Input.
+
+| In front | Hook and listener in our program | The game sees | The hook is called |
+|---|---|---|---|
+| The game | both, started in either order | F14 200 down, 200 up; no F13 | 200 of 200 |
+| Our window | hook only | F14 200 down, 200 up; no F13 | 200 of 200 |
+| Our window | both, in either order, also without listening in the background | F13 200 down, 200 up; **no F14** | **never** |
+
+The hook's own part took 3 µs (half) and 13-16 µs (99 of 100) with the game in front; F13 pressed to F14 in the game 0.5-0.7 ms
+(half) and 1.0-3.2 ms (99 of 100). Our own listener sees only F14, like the game.
+
+What follows: hook and listener stay in one process. open-sonar has no window of its own in front except while the tray
+menu is open, so remaps pause only then, and held keys are let go. L2 cannot learn a remapped key from `keys.rs`, only what
+it became; it has to ask `remap.rs`. Not measured: a real key press (the test sends its own) and a real game.
 
 ## Every story is done when
 
@@ -40,14 +56,14 @@ These are guesses today. Each is measured before anything is built on it, and th
 **How:** a new `src/remap.rs` with a low-level keyboard hook on its own thread. The hook only looks up a table; a second thread sends the keys.
 
 **Accept when**
-- [ ] A mapped to B gives exactly one B down and one B up, and no A, in Notepad and in a raw key logger.
-- [ ] 1,000 presses with profile switches while keys are held leave no key stuck.
-- [ ] Quitting, pausing or killing open-sonar gives every key back at once.
-- [ ] The hook answers within 1 ms in 99 of 100 presses. It comes back by itself after sleep.
-- [ ] The page says so when the app in front runs as administrator, where Windows blocks remaps.
-- [ ] It works with German and US layouts.
+- [ ] A mapped to B gives exactly one B down and one B up, and no A, in Notepad and in a raw key logger. *Raw key logger: yes, with F13 and F14. Notepad: by hand.*
+- [x] 1,000 presses with profile switches while keys are held leave no key stuck. *1,000 down, 1,000 up in the logger.*
+- [x] Quitting, pausing or killing open-sonar gives every key back at once. *Pause and quit 1-3 ms; after a kill, the watchdog's release 2-12 ms.*
+- [ ] The hook answers within 1 ms in 99 of 100 presses. It comes back by itself after sleep. *Answers in 0.03 ms (99 of 100), slowest 0.1 ms. A hook that was taken away is back within 5 s. Real sleep: by hand.*
+- [ ] The page says so when the app in front runs as administrator, where Windows blocks remaps. *Built, and it knows such programs; seen with a real one: by hand.*
+- [ ] It works with German and US layouts. *Keys go by their place, not their letter. Typed on a German layout: by hand.*
 
-**Cannot:** Win+L, Ctrl+Alt+Del, password screens, the SteelSeries key, AltGr (at first). Some games ignore or dislike keys sent by software.
+**Cannot:** Win+L, Ctrl+Alt+Del, password screens, the SteelSeries key, AltGr (at first). Some games ignore or dislike keys sent by software. Windows does not tell which keyboard a key is on, so a remap counts on all of them. It is kept in a SteelSeries keyboard's profile, so without such a keyboard there is no place for it yet; combinations (K2) work without one.
 
 **First:** M1.
 
@@ -57,7 +73,7 @@ These are guesses today. Each is measured before anything is built on it, and th
 **Accept when**
 - [ ] Each kind works from a normal app and from a full-screen game.
 - [ ] An app that no longer exists shows a message and does nothing else.
-- [ ] Two uses of the same key are refused with a reason. Today's hotkeys keep working.
+- [x] Two uses of the same key are refused with a reason. Today's hotkeys keep working. *Also on a remapped key: with Ctrl+Alt held it stays itself.*
 
 ### K3. Macros (0.11)
 **Does:** record keys with their timing, edit the delays, or type a text. Play once, a number of times, or while held.

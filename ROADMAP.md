@@ -134,9 +134,9 @@ Only two devices were tried here (Arctis Nova 7 Gen 2, Apex Pro TKL Wireless Gen
 - **Gate:** tried by hand on a real MacBook with a keyboard and a headset.
 
 ### Phase 4: bindings, shortcuts and macros
-- [ ] Bind a key or combination to: another key, media, launch an app, a Windows shortcut, a
+- [ ] Built for 0.10, to be tried by hand: bind a key or combination to: another key, media, launch an app, a Windows shortcut, a
       profile, any open-sonar action, or nothing.
-- [ ] More open-sonar actions: ChatMix, master volume and mute, output per channel.
+- [ ] More open-sonar actions: ChatMix, master volume and mute, next preset (built for 0.10); output per channel.
 - [ ] Macros: record, edit delays, text; play once, a number of times, while held, or on/off.
 - **Gate:** each kind works in a normal app and in a full-screen game; quitting open-sonar puts
   every key back.

@@ -13,6 +13,49 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 /// Every action, in hotkey-id order (id = index + 1).
 pub const ACTIONS: [&str; 6] = ["micMute", "gameUp", "gameDown", "mediaUp", "mediaDown", "cycleOutput"];
 const STEP: f32 = 0.05;
+/// Ids of the combinations in `Config::key_actions` start here, in their order.
+const OWN: usize = 100;
+const MOST: usize = 50;
+
+/// What an action moves: a channel (or "master") and "Up", "Down", "Mute" or "Preset".
+fn of_channel(action: &str) -> Option<(&str, &str)> {
+    let (ch, what) = ["Up", "Down", "Mute", "Preset"].iter().find_map(|w| action.strip_suffix(w).map(|ch| (ch, *w)))?;
+    (crate::config::ALL_CHANNELS.contains(&ch) || ch == "master" && what != "Preset").then_some((ch, what))
+}
+
+/// Actions a key or a combination can do: those above, and the same for every channel.
+pub fn known(action: &str) -> bool {
+    matches!(action, "cycleOutput" | "chatMixGame" | "chatMixChat") || of_channel(action).is_some()
+}
+
+/// It goes on while the key is held.
+pub fn repeats(action: &str) -> bool {
+    action.starts_with("chatMix") || of_channel(action).is_some_and(|(_, what)| what == "Up" || what == "Down")
+}
+
+/// Add, change or (with None) remove a combination of the user's. `replaces`: the one it takes the place of.
+pub fn put_own(c: &mut crate::config::Config, combo: &str, d: Option<crate::remap::Do>, replaces: Option<&str>) -> Result<(), String> {
+    let keys = parse(combo).ok_or_else(|| format!("bad key combination {combo:?} (e.g. \"Ctrl+Alt+P\")"))?;
+    let Some(d) = d else {
+        c.key_actions.retain(|k, _| parse(k) != Some(keys));
+        return Ok(());
+    };
+    d.check()?;
+    let old = replaces.and_then(parse);
+    if let Some((a, _)) = c.hotkeys.iter().find(|(_, k)| parse(k) == Some(keys)) {
+        return Err(format!("{combo} is already the hotkey for {a}"));
+    }
+    if old != Some(keys) && c.key_actions.keys().any(|k| parse(k) == Some(keys)) {
+        return Err(format!("{combo} already does something else"));
+    }
+    let others = c.key_actions.keys().filter(|k| parse(k) != Some(keys) && parse(k) != old).count();
+    if others >= MOST {
+        return Err(format!("{MOST} combinations are the most"));
+    }
+    c.key_actions.retain(|k, _| parse(k) != Some(keys) && parse(k) != old);
+    c.key_actions.insert(combo.trim().into(), d);
+    Ok(())
+}
 
 pub fn defaults() -> BTreeMap<String, String> {
     [
@@ -80,9 +123,9 @@ pub static FAILED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::ne
 
 /// (Re)register the configured hotkeys on the tray window.
 pub fn register(hwnd: HWND, state: &State) {
-    let (enabled, keys) = {
+    let (enabled, keys, own) = {
         let st = crate::lock(state);
-        (st.config.hotkeys_enabled, st.config.hotkeys.clone())
+        (st.config.hotkeys_enabled, st.config.hotkeys.clone(), st.config.key_actions.clone())
     };
     let mut failed = Vec::new();
     for (i, action) in ACTIONS.iter().enumerate() {
@@ -98,19 +141,41 @@ pub fn register(hwnd: HWND, state: &State) {
             failed.push(action.to_string());
         }
     }
+    for id in OWN..OWN + MOST {
+        unsafe {
+            let _ = UnregisterHotKey(hwnd, id as i32);
+        }
+    }
+    for (i, (combo, d)) in own.iter().take(if enabled { MOST } else { 0 }).enumerate() {
+        let Some((mods, vk)) = parse(combo) else { continue };
+        let repeat = if matches!(d, crate::remap::Do::Action(a) if repeats(a)) { 0 } else { MOD_NOREPEAT.0 };
+        if let Err(e) = unsafe { RegisterHotKey(hwnd, (OWN + i) as i32, HOT_KEY_MODIFIERS(mods | repeat), vk) } {
+            log!("hotkey {combo} not registered: {e}");
+            failed.push(combo.clone());
+        }
+    }
     *crate::lock(&FAILED) = failed;
 }
 
 /// WM_HOTKEY with this id.
 pub fn run(id: usize, state: &State, tx: &Sender<Cmd>) {
+    if id >= OWN {
+        let own = crate::lock(state).config.key_actions.values().nth(id - OWN).cloned();
+        return own.iter().for_each(crate::remap::run);
+    }
     let Some(action) = ACTIONS.get(id.wrapping_sub(1)) else { return };
+    act(action, state, tx);
+}
+
+/// Do one of the `known` actions.
+pub fn act(action: &str, state: &State, tx: &Sender<Cmd>) {
     let mut st = crate::lock(state);
     let volume = |st: &mut crate::engine::Shared, ch: &str, d: f32| {
-        if let Some(c) = st.config.channels.get_mut(ch) {
+        if let Some(c) = st.config.channel_mut(ch) {
             c.volume = (c.volume + d).clamp(0.0, 1.0);
         }
     };
-    match *action {
+    match action {
         "micMute" if !st.config.enabled => {
             // Never let someone believe they are muted.
             log!("mic mute (hotkey): routing is off, nothing changed");
@@ -127,11 +192,31 @@ pub fn run(id: usize, state: &State, tx: &Sender<Cmd>) {
             crate::cue::play(if m { crate::cue::Cue::Muted } else { crate::cue::Cue::Unmuted });
             st = crate::lock(state);
         }
-        "gameUp" => volume(&mut st, "game", STEP),
-        "gameDown" => volume(&mut st, "game", -STEP),
-        "mediaUp" => volume(&mut st, "media", STEP),
-        "mediaDown" => volume(&mut st, "media", -STEP),
-        _ => {
+        // Like the headset's dial: one side louder; once it is at 100%, the other side quieter.
+        "chatMixGame" | "chatMixChat" => {
+            let (up, down) = if action == "chatMixGame" { ("game", "chat") } else { ("chat", "game") };
+            if st.config.channels[up].volume < 1.0 { volume(&mut st, up, STEP) } else { volume(&mut st, down, -STEP) }
+        }
+        a if of_channel(a).is_some() => match of_channel(a).unwrap() {
+            (ch, "Up") => volume(&mut st, ch, STEP),
+            (ch, "Down") => volume(&mut st, ch, -STEP),
+            (ch, "Mute") => {
+                if let Some(c) = st.config.channel_mut(ch) {
+                    c.muted = !c.muted;
+                }
+            }
+            (ch, _) => {
+                let (device, _) = crate::engine::active_device(&st.config.channels[ch], |d| st.snapshot.outputs.iter().chain(&st.snapshot.inputs).any(|o| o.id == d));
+                let Some(next) = next_preset(&st, st.config.effective_profile(ch, device.as_ref()), ch) else { return log!("next preset ({ch}): there is no other one") };
+                // One remembered for the device in use is changed in place, as on the page.
+                match st.config.device_profiles.get_mut(ch).and_then(|m| m.get_mut(device.as_deref().unwrap_or("default"))) {
+                    Some(p) => *p = next,
+                    None => drop(st.config.profile.insert(ch.into(), next)),
+                }
+                crate::cue::play(crate::cue::Cue::Switched);
+            }
+        },
+        "cycleOutput" => {
             let outputs: Vec<(String, String)> = st.snapshot.outputs.iter().map(|d| (d.id.clone(), d.name.clone())).collect();
             let order = cycle_order(&st.config.cycle_outputs, &outputs);
             let current = st.config.channels["game"].device.clone();
@@ -148,10 +233,19 @@ pub fn run(id: usize, state: &State, tx: &Sender<Cmd>) {
             crate::cue::play(crate::cue::Cue::Switched);
             st = crate::lock(state);
         }
+        _ => return,
     }
     st.config.save();
     drop(st);
     let _ = tx.send(Cmd::Wake);
+}
+
+/// The preset after the one in use, among the user's own for the channel, or the ready-made ones if there are none.
+fn next_preset(st: &crate::engine::Shared, now: Option<&String>, ch: &str) -> Option<String> {
+    let all: Vec<_> = st.profiles.iter().filter(|p| p.channel == ch).collect();
+    let own: Vec<String> = all.iter().filter(|p| !p.preset).map(|p| p.id.clone()).collect();
+    let list = if own.is_empty() { all.iter().map(|p| p.id.clone()).collect() } else { own };
+    next_in_cycle(&list, now).filter(|n| Some(n) != now)
 }
 
 /// Output ids for the cycle: for each name fragment, the first present output containing it.
@@ -231,6 +325,64 @@ mod tests {
         (0..25).for_each(|_| press("gameDown"));
         assert_eq!(volumes()[0], 0, "never below 0%");
         assert_eq!(rx.try_iter().filter(|c| matches!(c, Cmd::Wake)).count(), 31, "each press is applied at once");
+    }
+
+    #[test]
+    fn a_combination_has_one_use() {
+        use crate::remap::Do;
+        let mut c = crate::config::Config::default();
+        let to = |a: &str| Some(Do::Action(a.into()));
+        assert_eq!(put_own(&mut c, "Ctrl+Alt+P", to("gamePreset"), None), Ok(()));
+        assert!(put_own(&mut c, "alt + ctrl + p", to("masterUp"), None).unwrap_err().contains("already does something else"));
+        assert!(put_own(&mut c, "ctrl+alt+m", to("masterUp"), None).unwrap_err().contains("already the hotkey for micMute"));
+        assert!(put_own(&mut c, "P", to("masterUp"), None).is_err() && put_own(&mut c, "Ctrl+Alt+K", to("nope"), None).is_err());
+        assert_eq!(c.key_actions.len(), 1);
+        assert_eq!(put_own(&mut c, "Ctrl+Alt+P", to("masterUp"), Some("Ctrl+Alt+P")), Ok(()), "changed in place");
+        assert_eq!(put_own(&mut c, "Ctrl+Alt+K", to("masterUp"), Some("Ctrl+Alt+P")), Ok(()), "other keys for the same");
+        assert_eq!(c.key_actions.keys().collect::<Vec<_>>(), ["Ctrl+Alt+K"]);
+        assert_eq!(put_own(&mut c, "Alt+Ctrl+K", None, None), Ok(()));
+        assert!(c.key_actions.is_empty());
+    }
+
+    #[test]
+    fn actions_for_every_channel() {
+        crate::config::tests::sandbox();
+        for a in ACTIONS.iter().copied().chain(["masterUp", "masterMute", "chatMixGame", "chatMixChat", "auxPreset", "micPreset", "chatDown"]) {
+            assert!(known(a), "{a}");
+        }
+        for a in ["masterPreset", "Up", "game", "nopeUp", ""] {
+            assert!(!known(a), "{a}");
+        }
+        assert!(repeats("masterUp") && repeats("chatMixChat") && !repeats("gameMute") && !repeats("gamePreset"));
+        let s = crate::engine::tests::state();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let press = |a: &str| act(a, &s, &tx);
+        let level = |ch: &str| (crate::lock(&s).config.channel_mut(ch).unwrap().volume * 100.0).round() as i32;
+        press("masterDown");
+        assert_eq!(level("master"), 95);
+        press("masterMute");
+        assert!(crate::lock(&s).config.master.muted);
+        press("chatMixGame");
+        assert_eq!((level("game"), level("chat")), (100, 95));
+        press("chatMixChat");
+        press("chatMixChat");
+        assert_eq!((level("game"), level("chat")), (95, 100), "back over the middle");
+    }
+
+    #[test]
+    fn next_preset_goes_through_your_own() {
+        let p = |id: &str, preset: bool| crate::profiles::Profile { id: id.into(), name: id.into(), channel: "game".into(), preset, source: "user".into(), data: serde_json::value::RawValue::from_string("{}".into()).unwrap() };
+        let s = crate::engine::tests::state();
+        let mut st = crate::lock(&s);
+        let next = |st: &crate::engine::Shared, now: &str| next_preset(st, Some(&now.to_string()), "game");
+        assert_eq!(next(&st, "x"), None);
+        st.profiles = vec![p("r1", true), p("r2", true)];
+        assert_eq!(next(&st, "r1").as_deref(), Some("r2"), "only ready-made ones");
+        st.profiles.extend([p("a", false), p("b", false)]);
+        assert_eq!((next(&st, "r1").as_deref(), next(&st, "a").as_deref(), next(&st, "b").as_deref()), (Some("a"), Some("b"), Some("a")));
+        st.profiles.pop();
+        assert_eq!(next(&st, "a"), None, "no other one");
+        assert_eq!(next_preset(&st, None, "chat"), None);
     }
 
     #[test]

@@ -88,6 +88,8 @@ an icon and a name for each of your devices.
   - Muting the mic and switching the output play a short sound (falling = muted, rising = unmuted,
     one note on the new device = switched).
   - Change them under Settings: click a field and press the new combination. Red means another program already uses that combination.
+  - **+ Add** makes your own: a combination that opens an app or file, runs a Windows shortcut, presses a media
+    key, switches the keyboard profile, or changes volumes, ChatMix, outputs and presets.
 - **Notifications**: battery low, headset off/on, a device missing (and where the sound went),
   and back again.
 - **Ducking**: lowers Media (and Game if you want) while someone talks in Chat.
@@ -126,6 +128,17 @@ SteelSeries GG is running.
   sooner; deep keys are hard to press by accident. They are starting points: change single keys after.
 - **Undo** goes back to what you had, also after trying several. To keep a setup per game, make a
   profile for it.
+- **Keys** changes what a key does: another key, a combination, a media key, a Windows shortcut, an app or file, a
+  keyboard profile, something in open-sonar, or nothing. Click a key, choose, **Set**; **Itself again** undoes it.
+  It is part of the profile, so it can switch with the game. **Use changed keys** turns all of them off and on.
+  - It happens in Windows, not in the keyboard: only while open-sonar runs, and on every keyboard of this PC.
+    You need a SteelSeries keyboard in My gear to keep the profiles in.
+  - Your hotkeys keep working: with Ctrl+Alt held, M still mutes the mic when M alone is another key.
+  - Not possible: the SteelSeries key, right Alt (AltGr), Win+L, Ctrl+Alt+Del, password screens, and apps that run
+    as administrator. My gear says so after such an app was in front.
+  - Some games ignore keys sent by software, and some do not allow them. Windows marks such keys; open-sonar does
+    not hide it.
+  - open-sonar looks at each key press to see whether you changed that key. It does not keep or send what you type.
 - **Screen** (models with one) is part of the profile. The keyboard gets its own screen back when
   open-sonar quits.
   - **Live info**: click what you want to see; the numbers are the order. If it does not fit on one page,

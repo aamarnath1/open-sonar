@@ -624,6 +624,52 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             crate::gear::wake();
             Ok(Reply::Json(gear_json(state)))
         }
+        (Method::Put, ["api", "v1", "gear", name, "remap"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            let keys: Vec<u8> = serde_json::from_value(change["keys"].clone()).ok().filter(|k: &Vec<u8>| !k.is_empty()).ok_or_else(|| bad("keys must be a list of key codes"))?;
+            let what = key_action(&change)?;
+            let reply = change_gear(state, name, |c, g| {
+                for k in keys {
+                    crate::remap::check_key(k).map_err(|e| bad(&e))?;
+                    if !g.light_keys.contains(&k) {
+                        return Err(bad("keys must be key codes this keyboard has"));
+                    }
+                    match &what {
+                        Some(crate::remap::Do::Keys(to)) if *to == [k] => return Err(bad("this key does that already")),
+                        Some(d) => drop(c.active_mut().remap.insert(k, d.clone())),
+                        None => drop(c.active_mut().remap.remove(&k)),
+                    }
+                }
+                Ok(())
+            });
+            crate::remap::update(state);
+            reply
+        }
+        (Method::Put, ["api", "v1", "remaps"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            let on = change.get("enabled").and_then(Value::as_bool).ok_or_else(|| bad("expected {\"enabled\": true|false}"))?;
+            {
+                let mut st = crate::lock(state);
+                log!("remaps -> {on} ({source})");
+                st.config.remaps_on = on;
+                st.config.save();
+            }
+            crate::remap::update(state);
+            Ok(Reply::Json(gear_json(state)))
+        }
+        (Method::Put, ["api", "v1", "key-actions"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            let combo = change["keys"].as_str().ok_or_else(|| bad("expected {\"keys\": \"Ctrl+Alt+P\", \"do\": {...} or null}"))?;
+            let what = key_action(&change)?;
+            {
+                let mut st = crate::lock(state);
+                crate::hotkeys::put_own(&mut st.config, combo, what, change["replaces"].as_str()).map_err(|e| bad(&e))?;
+                st.config.save();
+            }
+            crate::tray::reload_hotkeys();
+            crate::remap::update(state);
+            Ok(Reply::Json(state_json(state)))
+        }
         (Method::Get, ["api", "v1", "gear", name, "screen"]) => {
             let c = crate::lock(state).config.gear.get(*name).cloned().unwrap_or_default();
             Ok(Reply::Json(json!(c.profiles[c.find(&c.active).unwrap_or(0)].screen)))
@@ -713,6 +759,10 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                     }
                 }
             }
+            let taken = |k: &String| st.config.key_actions.keys().any(|o| crate::hotkeys::parse(o) == crate::hotkeys::parse(k));
+            if let Some(k) = keys.values().find(|k| taken(k)) {
+                return Err(bad(&format!("{k} already does something else: see your own combinations")));
+            }
             if let Some(on) = change.get("enabled").and_then(Value::as_bool) {
                 st.config.hotkeys_enabled = on;
             }
@@ -721,6 +771,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             log!("hotkeys ({source}): enabled {} {:?}", st.config.hotkeys_enabled, st.config.hotkeys);
             drop(st);
             crate::tray::reload_hotkeys();
+            crate::remap::update(state);
             Ok(Reply::Json(state_json(state)))
         }
         (Method::Put, ["api", "v1", "ducking"]) => {
@@ -1070,6 +1121,14 @@ fn profile_list(state: &State, ch: &str) -> Value {
     json!({ "selected": st.config.profile.get(ch), "profiles": list })
 }
 
+/// The "do" of a request, checked; null = none.
+fn key_action(change: &Value) -> Result<Option<crate::remap::Do>, (u16, String)> {
+    let Some(d) = change.get("do") else { return Err(bad("\"do\" is missing; null removes it")) };
+    let d: Option<crate::remap::Do> = serde_json::from_value(d.clone()).map_err(|_| bad("do must be null or one of keys, media, open, profile, action"))?;
+    d.iter().try_for_each(|d| d.check()).map_err(|e| bad(&e))?;
+    Ok(d)
+}
+
 fn no_profile() -> (u16, String) {
     (404, "no such profile".into())
 }
@@ -1112,6 +1171,7 @@ fn gear_json(state: &State) -> Value {
             v["light"] = json!(p.light);
             v["actuation"] = json!(p.actuation);
             v["rapid"] = json!(p.rapid);
+            v["remap"] = json!(p.remap);
             v["screen"] = Value::Null;
             if crate::gear::has_screen(g) {
                 let mut s = json!(p.screen);
@@ -1128,7 +1188,8 @@ fn gear_json(state: &State) -> Value {
         })
         .collect();
     let themes = crate::lock(state).config.themes.clone();
-    json!({ "ggRunning": crate::headset::gg_running(), "devices": devices, "themes": themes, "lightsMs": crate::keys::lights_took() })
+    let remaps = json!({ "enabled": crate::lock(state).config.remaps_on, "blockedBy": crate::remap::blocked_by() });
+    json!({ "ggRunning": crate::headset::gg_running(), "devices": devices, "themes": themes, "lightsMs": crate::keys::lights_took(), "remaps": remaps })
 }
 
 /// A picture from the collection at nlog.us, fetched only when the page asks for it. Its makers are
@@ -1220,6 +1281,7 @@ fn state_json(state: &State) -> Value {
         "mirrorHeadsetMute": c.mirror_headset_mute,
         "manageDefaults": c.manage_defaults,
         "hotkeys": { "enabled": c.hotkeys_enabled, "keys": c.hotkeys, "failed": *crate::lock(&crate::hotkeys::FAILED) },
+        "keyActions": c.key_actions,
         "notifications": c.notifications,
         "monitor": { "enabled": c.monitor.enabled, "level": c.monitor.level },
         "trials": c.trials,
@@ -1357,7 +1419,7 @@ mod tests {
         let s = state();
         let (code, v) = call(&s, Method::Get, "/api/v1/state", "");
         assert_eq!(code, 200);
-        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "shortcutLights", "deviceLooks", "autostart", "version"]));
+        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "keyActions", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "shortcutLights", "deviceLooks", "autostart", "version"]));
         assert_eq!(keys(&v["windowsDefaults"]), set(&["output", "communications", "input"]));
         assert_eq!(v["sonar"], json!({ "channelsOnSonar": [], "defaultsOnSonar": false }));
         assert_eq!(keys(&v["eq"]), set(&["enabled", "available", "apps", "mic", "micAvailable", "micStatus", "gaps"]));
@@ -1579,6 +1641,32 @@ mod tests {
         }
         let (code, v) = call(&s, Method::Get, "/api/v1/gear", "");
         assert_eq!((code, &v["devices"][0]["name"], &v["devices"][0]["light"]), (200, &json!("Test Board"), &Value::Null));
+    }
+
+    #[test]
+    fn keys_over_the_api() {
+        let s = state();
+        test_board();
+        let put = |body: &str| call(&s, Method::Put, "/api/v1/gear/Test%20Board/remap", body);
+        let (code, v) = put(r#"{"keys": [4], "do": {"keys": [224, 6]}}"#);
+        let board = |v: &Value| v["devices"].as_array().unwrap().iter().find(|d| d["name"] == "Test Board").unwrap()["remap"].clone();
+        assert_eq!((code, board(&v)), (200, json!({ "4": { "keys": [224, 6] } })), "also while GG runs: nothing is sent to the keyboard");
+        for body in ["nope", "{}", r#"{"keys": [4]}"#, r#"{"keys": [], "do": null}"#, r#"{"keys": [9], "do": null}"#, r#"{"keys": [230], "do": {"keys": [5]}}"#, r#"{"keys": [4], "do": {"keys": [4]}}"#, r#"{"keys": [4], "do": {"keys": [227, 15]}}"#, r#"{"keys": [4], "do": {"macro": []}}"#] {
+            assert_eq!(put(body).0, 400, "{body}");
+        }
+        assert_eq!(crate::lock(&s).config.gear["Test Board"].profiles[0].remap.len(), 1, "a refused change changes nothing");
+        assert_eq!(board(&put(r#"{"keys": [4], "do": null}"#).1), json!({}));
+        let (code, v) = call(&s, Method::Put, "/api/v1/remaps", r#"{"enabled": false}"#);
+        assert_eq!((code, &v["remaps"]["enabled"]), (200, &json!(false)));
+
+        let combo = |body: &str| call(&s, Method::Put, "/api/v1/key-actions", body);
+        let (code, v) = combo(r#"{"keys": "Ctrl+Alt+P", "do": {"action": "masterMute"}}"#);
+        assert_eq!((code, &v["keyActions"]), (200, &json!({ "Ctrl+Alt+P": { "action": "masterMute" } })));
+        let (code, v) = combo(r#"{"keys": "Ctrl+Alt+M", "do": {"action": "masterMute"}}"#);
+        assert!(code == 400 && v["error"].as_str().unwrap().contains("already the hotkey"), "{v}");
+        let (code, v) = call(&s, Method::Put, "/api/v1/hotkeys", r#"{"keys": {"gameUp": "Ctrl+Alt+P"}}"#);
+        assert!(code == 400 && v["error"].as_str().unwrap().contains("already does something else"), "{v}");
+        assert_eq!(combo(r#"{"keys": "Ctrl+Alt+P", "do": null}"#).1["keyActions"], json!({}));
     }
 
     #[test]
@@ -1841,6 +1929,8 @@ mod tests {
             (Method::Put, "headset/eq"),
             (Method::Put, "manage-defaults"),
             (Method::Put, "hotkeys"),
+            (Method::Put, "key-actions"),
+            (Method::Put, "remaps"),
             (Method::Put, "ducking"),
             (Method::Put, "monitor"),
             (Method::Put, "surround"),

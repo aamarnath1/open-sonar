@@ -117,6 +117,10 @@ pub struct Config {
     /// Global hotkeys on/off, and action -> key combination (see hotkeys.rs).
     pub hotkeys_enabled: bool,
     pub hotkeys: BTreeMap<String, String>,
+    /// Key combination -> what it does: more hotkeys, made by the user.
+    pub key_actions: BTreeMap<String, crate::remap::Do>,
+    /// false = every remapped key is itself again, until turned on.
+    pub remaps_on: bool,
     /// Ctrl+Alt+O cycles Game + Media through the outputs whose names contain these, in order.
     pub cycle_outputs: Vec<String>,
     /// Tray notifications (battery low, headset on/off, device missing/back, hotkey changes).
@@ -280,6 +284,8 @@ pub struct GearProfile {
     pub actuation: Option<BTreeMap<u8, u8>>,
     /// Rapid trigger: key code -> how far it has to come up to let go, in tenths of a mm. Keys not in it: off.
     pub rapid: Option<BTreeMap<u8, u8>>,
+    /// Key code -> what the key does instead (see remap.rs).
+    pub remap: BTreeMap<u8, crate::remap::Do>,
     /// lower-case exe names: the profile is used while one of these apps is in front.
     pub apps: Vec<String>,
     pub screen: Screen,
@@ -731,6 +737,8 @@ impl Default for Config {
             device_profiles: BTreeMap::new(),
             hotkeys_enabled: true,
             hotkeys: crate::hotkeys::defaults(),
+            key_actions: BTreeMap::new(),
+            remaps_on: true,
             cycle_outputs: vec!["Arctis Nova 7".into(), "SAMSUNG".into()],
             notifications: true,
             duck: DuckConfig::default(),
@@ -1280,6 +1288,7 @@ pub mod tests {
                 light: Some(Light { brightness: 40, keys: BTreeMap::from([(4, "ff8000".into())]) }),
                 actuation: Some(BTreeMap::from([(5, 18)])),
                 rapid: None,
+                remap: BTreeMap::from([(4, crate::remap::Do::Keys(vec![0xe0, 6])), (5, crate::remap::Do::Open(r"C:\a.exe".into()))]),
                 apps: vec!["game.exe".into()],
                 screen: Screen { mode: ScreenMode::Picture, frames: vec!["00".repeat(SCREEN_BYTES)], ..Default::default() },
             }],
@@ -1288,6 +1297,8 @@ pub mod tests {
         c.headset = HeadsetConfig { sidetone: Some(0), eq_bands: Some(vec![1.5; 10]), eq_name: Some("Mine".into()), ..Default::default() };
         c.device_profiles.insert("media".into(), BTreeMap::from([("default".into(), "flat".into())]));
         c.hotkeys.remove("micMute");
+        c.key_actions.insert("Ctrl+Alt+P".into(), crate::remap::Do::Action("gamePreset".into()));
+        c.remaps_on = false;
         c.duck.threshold = 0.2;
         c.save_to(&p);
         let back = Config::load_from(&p).unwrap();

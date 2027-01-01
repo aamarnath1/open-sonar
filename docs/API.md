@@ -293,6 +293,29 @@ Body: `{"mm": 0.1-4.0, "keys": [codes]}`. Without `keys` it changes every adjust
 
 Rapid trigger, on models with it: `{"mm": 0.4, "keys": [26, 4]}`, or `{"off": true}`. Without `keys` it is for all of them.
 
+### `PUT /api/v1/gear/{name}/remap` (added 2026-12-31)
+
+What keys do instead, in the active profile: `{"keys": [57], "do": {"keys": [224]}}` makes Caps Lock a Ctrl key;
+`"do": null` makes them themselves again. `do` is one of:
+
+| | |
+|---|---|
+| `{"keys": [224, 6]}` | USB key codes: one key, or Ctrl, Shift, Alt and Win (224-227, right 228, 229, 231) and then a key. `[]` = nothing |
+| `{"media": "playPause"}` | or `next`, `previous`, `stop`, `volumeUp`, `volumeDown`, `mute` |
+| `{"open": "C:\\Games\\game.exe"}` | an app, file or folder that is there, by its full path |
+| `{"profile": "FPS"}` | that profile, on every keyboard here that has one with this name |
+| `{"action": "micMute"}` | `{channel}Up`, `Down`, `Mute` or `Preset` (the next one of your own presets), `masterUp`, `masterDown`, `masterMute`, `chatMixGame`, `chatMixChat`, `cycleOutput` |
+
+Each device in `GET /api/v1/gear` has `remap` (`{code: do}`). It also works while GG runs: nothing is sent to the
+keyboard. 400 with the reason for keys that cannot be changed (SteelSeries key, right Alt) or sent (Win+L,
+Ctrl+Alt+Del, right Alt).
+
+### `PUT /api/v1/remaps` (added 2026-12-31)
+
+Body `{"enabled": bool}`: off makes every key itself again at once; the remaps stay stored. `remaps` in
+`GET /api/v1/gear` is `{"enabled", "blockedBy"}`; `blockedBy` is the last app in front that runs as administrator
+(Windows keeps remaps away from it), or null. Replies like `GET /api/v1/gear`.
+
 ### `GET` and `PUT /api/v1/gear/{name}/screen` (added 2026-12-30)
 
 The keyboard's screen in the active profile. `PUT` takes any of these fields and replies like
@@ -351,6 +374,16 @@ contains one of config `cycle_outputs`, default Arctis Nova 7 then SAMSUNG). Bod
 `{"enabled": bool, "keys": {action: combo | null}}`; a combo is modifiers (Ctrl, Alt, Shift, Win)
 plus one key (letter, digit, F1-F24, Up, Down, Left, Right, PgUp, PgDn, Home, End, Space, Insert,
 Delete). 400 on an unknown action or bad combo. Replies with the full state.
+
+400 too when the combination is in `keyActions`.
+
+### `PUT /api/v1/key-actions` (added 2026-12-31)
+
+More combinations: `{"keys": "Ctrl+Alt+P", "do": {...}}` with a `do` as for `remap` above; `"do": null` removes it,
+`"replaces": "Ctrl+Alt+K"` takes the place of that one. State has them as `keyActions: {combo: do}`; one that another
+program already uses is in `hotkeys.failed`. They are on while `hotkeys.enabled` is. A `do` with `keys` is sent when
+the combination is let go. 400 with the reason if the combination is used already. At most 50. Replies with the
+full state.
 
 ### `PUT /api/v1/notifications` (stable, added 2026-12-21)
 

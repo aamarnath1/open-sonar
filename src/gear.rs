@@ -648,6 +648,33 @@ fn pressed(state: &State, name: &str, what: u8, value: u8) {
     wake();
 }
 
+/// A key of the user's asks for this profile (see remap.rs): choose it on every keyboard here that has it.
+pub fn choose(state: &State, profile: &str) -> bool {
+    let there: Vec<String> = crate::lock(&GEAR).iter().map(|g| g.name.clone()).collect();
+    let mut found = false;
+    {
+        let mut st = crate::lock(state);
+        for (_, c) in st.config.gear.iter_mut().filter(|(name, _)| there.contains(name)) {
+            if let Some(i) = c.find(profile) {
+                c.active = c.profiles[i].name.clone();
+                found = true;
+            }
+        }
+        if found {
+            st.config.save();
+        }
+    }
+    if found {
+        // As with the keyboard's own key: it counts more than a linked app, until another app comes to the front.
+        let front = std::mem::take(&mut *crate::lock(&FRONT));
+        if !front.is_empty() {
+            *crate::lock(&HELD) = front;
+        }
+        wake();
+    }
+    found
+}
+
 /// The app in front, as a lower-case exe name; "" while no profile is linked to an app.
 static FRONT: Mutex<String> = Mutex::new(String::new());
 /// The app that was in front when a profile was chosen on the keyboard: its link waits until it leaves.
@@ -846,7 +873,9 @@ fn watch(state: &State) {
             drop(changed);
             // Windows tells it a little before the new window can be asked for.
             again = if LOOK.swap(false, SeqCst) { 5 } else { again.max(1) - 1 };
-            if look_in_front(state) || woken {
+            let other = look_in_front(state);
+            crate::remap::update(state);
+            if other || woken {
                 break;
             }
         }

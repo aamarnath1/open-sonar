@@ -37,6 +37,7 @@ mod loopback;
 mod pipe;
 mod policy;
 mod profiles;
+mod remap;
 mod screen;
 mod screen_info;
 mod server;
@@ -170,6 +171,7 @@ fn serve() {
     spawn("gear keys", move || gear::run_keys(st));
     let st = state.clone();
     spawn("keys", move || keys::run(st));
+    remap::init(state.clone(), tx.clone());
     let st = state.clone();
     spawn("saver", move || config::run_saver(st));
     spawn("screen info", screen_info::run);
@@ -181,6 +183,7 @@ fn serve() {
     spawn("duck", move || duck::run(st));
     let st = state.clone();
     tray::run(state, tx, url);
+    remap::stop();
     screen::stop();
     config::flush(&st);
     log!("exit");
