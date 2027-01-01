@@ -1,15 +1,23 @@
-name: Beta report
-description: open-sonar does not start, or something does not work on your PC
+name: Something does not work
+description: open-sonar does not start, or something in it goes wrong on your PC
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for trying the beta. **Start menu › open-sonar - report a problem** makes the report and fills in this page. Read it through, then press Create. It is public.
+        **Easiest way:** Start menu › **open-sonar - report a problem** › **Send with GitHub**. It fills in this page, and you only press Create. What you post here is public.
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      value: |
+        What I did:
+        What happened:
+        What I expected:
+    validations:
+      required: true
   - type: textarea
     id: report
     attributes:
       label: The report
-      description: Paste it here (Ctrl+V), or drag the saved file in. No report? Say what you did, what happened, and which SteelSeries devices you have.
-    validations:
-      required: true
+      description: Paste it here (Ctrl+V), or drag the saved open-sonar-report.txt in. No report? Then your Windows version and your SteelSeries devices.

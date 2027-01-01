@@ -54,6 +54,9 @@ an icon and a name for each of your devices.
 - **Spatial audio** is for headphones: sound comes from around you instead of from inside your head. Pick a place (Close
   up, Natural, Immersive, Cinema, Concert), or drag a speaker on the map: around you is focused to immersive, away
   from you is close to far. The sliders do the same.
+  The mix is made from loudness and timing alone, so front and back are hard to tell apart.
+- **Smart volume** (Edit EQ) turns quiet parts up and loud parts down over a few seconds. Low, medium and high is how loud
+  it all ends up. Leave it off in shooters: it hides how far away a sound is.
 - **Volume boost** goes above 100%. Loud peaks are held back so that it does not crackle.
 - Presets and sound effects can be turned off for all channels: Settings › **Presets and sound effects**. While they are on, the
   apps play through open-sonar, which adds about 40-50 ms. Apps join the next time they start playing.
@@ -168,7 +171,8 @@ leaves such an app without a preset so that nothing plays twice.
 4. The log is in `%LOCALAPPDATA%\open-sonar\open-sonar.log`.
 
 5. **Report a problem** (Start menu, or Settings › Make a report) shows you everything it collected. **Send with GitHub**
-   opens a page there, filled in; it is public once you press Create.
+   opens a page there, filled in; it is public once you press Create. **Copy everything** and **Save as a file** are for
+   everywhere else.
 
 ## Try it
 

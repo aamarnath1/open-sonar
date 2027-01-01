@@ -46,6 +46,8 @@ Tried so far on one PC with a USB headset, monitors and a TV.
 
 - [x] Focus to immersive, close to far, five ready-made places, and a map with speakers to drag.
 - [x] 7.1 from games that send it.
+- [ ] Closer to real hearing. Measured on 2026-12-31 against a model of a head: the timing between the ears is right, but
+      bass is 10 dB too different between them (it should be almost equal), and front and back sound the same.
 - [ ] A version for speakers; it is for headphones today.
 - [ ] A test sound that walks around you.
 - [ ] A left/right balance, and mono for one ear.
