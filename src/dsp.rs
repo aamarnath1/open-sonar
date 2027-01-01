@@ -150,6 +150,9 @@ impl Eq {
             if new.hist.len() == old.hist.len() {
                 new.hist.clone_from(&old.hist);
                 (new.at, new.soft, new.air) = (old.at, old.soft, old.air);
+                for (new, old) in new.shade.iter_mut().zip(old.shade) {
+                    (new.x, new.y) = (old.x, old.y);
+                }
             }
         }
         let mut before = samples.to_vec();
@@ -205,12 +208,47 @@ impl Eq {
     }
 }
 
+/// What the head does to sound on its way to the far ear: bass goes around it, treble is held back.
+/// A first order filter, 1 for bass and `high` for treble.
+#[derive(Clone, Copy)]
+struct Shade {
+    a: f32,
+    b: [f32; 2],
+    x: f32,
+    y: f32,
+}
+
+impl Shade {
+    fn new(high: f32, hz: f32, rate: f32) -> Shade {
+        let (w, k) = ((PI * hz / rate).tan(), 1.0 / (1.0 + (PI * hz / rate).tan()));
+        Shade { a: (w - 1.0) * k, b: [(w + high) * k, (w - high) * k], x: 0.0, y: 0.0 }
+    }
+
+    /// Of a head, for sound that comes `angle` radians from the side it faces. Close to a sphere of the size of
+    /// a head (Duda and Martens 1998): nearly nothing below 300 Hz, 4 dB at 1 kHz, up to 14 dB at the top.
+    fn head(angle: f32, rate: f32) -> Shade {
+        Shade::new(Shade::high(angle), 900.0, rate)
+    }
+
+    fn high(angle: f32) -> f32 {
+        10f32.powf(-14.0 * angle.sin().abs() / 20.0)
+    }
+
+    fn run(&mut self, x: f32) -> f32 {
+        self.y = self.b[0] * x + self.b[1] * self.x - self.a * self.y;
+        self.x = x;
+        self.y
+    }
+}
+
 /// Stereo as if it came from two speakers in a room instead of from inside the head: each side also
-/// reaches the other ear, later and quieter, and a few soft reflections follow. A plain level and time
-/// model like `Surround`, so no measured data and no licence question.
+/// reaches the other ear, later and with less treble, and a few soft reflections follow. What is the same on
+/// both sides (voices, most bass) passes unchanged, so nothing gets dull or hollow. A plain model like
+/// `Surround`, so no measured data and no licence question.
 pub struct Spatial {
-    far: f32,
-    near: f32,
+    /// How much crosses over: 0 when the speakers were put in their places before.
+    cross: f32,
+    shade: [Shade; 2],
     delay: usize,
     side: f32,
     /// Reflections: (delay in frames, gain); every other one swaps sides.
@@ -229,17 +267,14 @@ impl Spatial {
     pub fn new(width: f32, distance: f32, placed: bool, rate: f32) -> Spatial {
         let (width, distance) = (width.clamp(0.0, 1.0), distance.clamp(0.0, 1.0));
         let a = (30.0 + 50.0 * width).to_radians(); // where the speakers stand
-        // From far away both ears hear nearly the same level.
-        let far = if placed { 0.0 } else { 10f32.powf(-10.0 * a.sin() * (1.0 - 0.5 * distance) / 20.0) * (0.6 + 0.2 * distance) };
-        let near = 1.0 / (1.0 + far); // the middle keeps its level
         let delay = (0.0875 / 343.0 * (a + a.sin()) * rate) as usize;
         let echoes = [(11.3, 0.20), (17.9, 0.16), (23.7, 0.12), (31.1, 0.09)].map(|(ms, g): (f32, f32)| {
             // Further away means a bigger room: its walls answer later and louder against the direct sound.
             ((ms * (1.0 + distance) * rate / 1000.0) as usize, g * (width + 1.6 * distance))
         });
         Spatial {
-            far,
-            near,
+            cross: if placed { 0.0 } else { 0.5 },
+            shade: [Shade::head(a, rate); 2],
             delay,
             side: if placed { 1.0 } else { 1.0 + 0.6 * width },
             echoes,
@@ -261,6 +296,8 @@ impl Spatial {
             self.hist[self.at] = x;
             let back = |d: usize| self.hist[(self.at + n - d) % n];
             let late = back(self.delay);
+            // One ear gains what the other gives up: equal on both sides, it cancels out.
+            let over = [0, 1].map(|s| self.cross * self.shade[s].run(late[s]));
             let mut wet = [0.0; 2];
             for (i, (d, g)) in self.echoes.iter().enumerate() {
                 let e = back(*d);
@@ -269,7 +306,7 @@ impl Spatial {
             }
             for ear in 0..2 {
                 self.soft[ear] += 0.35 * (wet[ear] - self.soft[ear]);
-                self.air[ear] += self.bright * (self.near * (x[ear] + self.far * late[1 - ear]) - self.air[ear]);
+                self.air[ear] += self.bright * (x[ear] - over[ear] + over[1 - ear] - self.air[ear]);
                 f[ear] = self.direct * self.air[ear] + self.soft[ear];
             }
             self.at = (self.at + 1) % n;
@@ -508,54 +545,65 @@ impl Limiter {
     }
 }
 
-/// 7.1 to stereo for headphones (Game channel with surround on). Each speaker
-/// (WAVE order FL FR FC LFE BL BR SL SR) reaches the far ear quieter (10 dB x |sin azimuth|, so
-/// 10 dB from the side) and later (Woodworth's head model, up to 0.66 ms). A plain level/time model:
-/// no front/back cues, and no HRTF data (so no licence question).
+/// 7.1 to stereo for headphones (Game channel with surround on). Each speaker (WAVE order FL FR FC LFE BL
+/// BR SL SR) reaches the far ear later (Woodworth's head model, up to 0.66 ms) and with less treble (`Shade`).
+/// The near ear gets the treble the far one misses, so a sound is as bright from the side as from the front.
+/// Only the speakers behind are a little duller, as the outer ear makes them: that tells back from front.
+/// A plain model, no HRTF data (so no licence question).
 pub struct Surround {
-    /// Per input channel: (gain to its own side, gain to the far side, far-ear delay in frames,
-    /// speaker is on the left).
-    taps: [(f32, f32, usize, bool); 8],
-    /// Recent samples of each input channel, newest last.
-    hist: Vec<std::collections::VecDeque<f32>>,
+    speakers: [Speaker; 8],
+}
+
+struct Speaker {
+    gain: f32,
+    near: Shade,
+    far: Shade,
+    behind: Shade,
+    /// Speaker is on the left.
+    left: bool,
+    /// Recent samples, newest last; the oldest is what the far ear hears now.
+    hist: std::collections::VecDeque<f32>,
 }
 
 impl Surround {
     pub const AZIMUTHS: [f32; 8] = [-30.0, 30.0, 0.0, 0.0, -150.0, 150.0, -90.0, 90.0];
 
     pub fn new(rate: f32) -> Surround {
-        let taps = Self::AZIMUTHS.map(|az| {
-            let a = az.to_radians();
-            let side = a.sin().abs();
-            let ild = 10f32.powf(-10.0 * side / 20.0);
-            // Same loudness for every speaker: near^2 + far^2 = 1 (centre and LFE a little lower).
-            let near = 1.0 / (1.0 + ild * ild).sqrt();
+        let mut lfe = [1.0; 8];
+        lfe[3] = 0.5;
+        let speakers = std::array::from_fn(|ch| {
+            let a = Self::AZIMUTHS[ch].to_radians();
             let lateral = a.sin().abs().asin(); // 0..pi/2, the same for front and back
             let itd = 0.0875 / 343.0 * (lateral + lateral.sin());
-            (near, near * ild, (itd * rate).round() as usize, az < 0.0)
+            let high = Shade::high(a);
+            let lift = (2.0 / (1.0 + high * high)).sqrt(); // as much treble in both ears together as from the front
+            Speaker {
+                gain: lfe[ch] * std::f32::consts::FRAC_1_SQRT_2,
+                near: Shade::new(lift, 900.0, rate),
+                far: Shade::new(lift * high, 900.0, rate),
+                behind: Shade::new(10f32.powf(-6.0 * (-a.cos()).max(0.0) / 20.0), 3000.0, rate),
+                left: a < 0.0,
+                hist: std::iter::repeat_n(0.0, (itd * rate).round() as usize + 1).collect(),
+            }
         });
-        let longest = taps.iter().map(|t| t.2).max().unwrap_or(0) + 1;
-        Surround { taps, hist: (0..8).map(|_| std::iter::repeat_n(0.0, longest).collect()).collect() }
+        Surround { speakers }
     }
 
     /// `input`: interleaved 8-channel frames; appends interleaved stereo frames to `out`.
     pub fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
         for frame in input.chunks_exact(8) {
             let (mut l, mut r) = (0.0, 0.0);
-            for (ch, &x) in frame.iter().enumerate() {
-                let h = &mut self.hist[ch];
-                h.pop_front();
-                h.push_back(x);
-                let (near, far, delay, left) = self.taps[ch];
-                let late = h[h.len() - 1 - delay];
-                let lfe = if ch == 3 { 0.5 } else { 1.0 };
-                let (to_near, to_far) = (x * near * lfe, late * far * lfe);
-                if left {
-                    l += to_near;
-                    r += to_far;
+            for (s, &x) in self.speakers.iter_mut().zip(frame) {
+                let x = s.behind.run(x * s.gain);
+                s.hist.pop_front();
+                s.hist.push_back(x);
+                let (near, far) = (s.near.run(x), s.far.run(s.hist[0]));
+                if s.left {
+                    l += near;
+                    r += far;
                 } else {
-                    r += to_near;
-                    l += to_far;
+                    r += near;
+                    l += far;
                 }
             }
             out.extend([l, r]);
@@ -860,24 +908,49 @@ mod tests {
         assert!(click_db < -15.0, "clicks only down {click_db} dB");
     }
 
+    /// Loudness in dB of a tone after `run`, per ear.
+    fn ears(hz: f32, run: impl FnOnce(&dyn Fn(usize) -> f32) -> Vec<f32>) -> [f32; 2] {
+        let out = run(&|i| 0.5 * (2.0 * PI * hz * i as f32 / 48_000.0).sin());
+        [0, 1].map(|ear| 10.0 * (out.iter().skip(24_000 + ear).step_by(2).map(|v| v * v).sum::<f32>() / (out.len() / 2 - 12_000) as f32 / 0.125).log10())
+    }
+
     #[test]
-    fn surround_level_differences_follow_speaker_position() {
-        let rate = 48_000.0;
-        for (ch, az) in Surround::AZIMUTHS.iter().enumerate() {
-            let mut s = Surround::new(rate);
-            let input: Vec<f32> = (0..48_000)
-                .flat_map(|i| {
-                    let v = 0.5 * (2.0 * PI * 1000.0 * i as f32 / rate).sin();
-                    (0..8).map(move |c| if c == ch { v } else { 0.0 })
-                })
-                .collect();
+    fn surround_sounds_like_a_head_between_the_ears() {
+        let from = |ch: usize, hz: f32| ears(hz, |tone| {
+            let input: Vec<f32> = (0..48_000).flat_map(|i| (0..8).map(move |c| if c == ch { tone(i) } else { 0.0 })).collect();
             let mut out = Vec::new();
-            s.process(&input, &mut out);
-            let rms = |off: usize| (out.iter().skip(off).step_by(2).map(|v| v * v).sum::<f32>() / 48_000.0).sqrt();
-            let ild = 20.0 * (rms(0) / rms(1)).log10(); // + = left louder
-            let want = -10.0 * az.to_radians().sin();
-            assert!((ild - want).abs() < 0.1, "channel {ch} at {az} deg: {ild:.2} dB, want {want:.2}");
+            Surround::new(48_000.0).process(&input, &mut out);
+            out
+        });
+        for (left, right) in [(0, 1), (4, 5), (6, 7)] {
+            let difference = |hz: f32| { let [l, r] = from(left, hz); let [l2, r2] = from(right, hz); assert!((l - r2).abs() < 0.01 && (r - l2).abs() < 0.01); l - r };
+            assert!(difference(125.0) < 0.5, "bass goes around the head: {}", difference(125.0));
+            assert!((1.5..6.0).contains(&difference(1000.0)), "{}", difference(1000.0));
+            assert!(difference(6000.0) > 6.0, "{}", difference(6000.0));
         }
+        // As bright from the side as from the front, a little duller from behind.
+        let both = |ch: usize, hz: f32| { let e = from(ch, hz); 10.0 * (10f32.powf(e[0] / 10.0) + 10f32.powf(e[1] / 10.0)).log10() };
+        for hz in [125.0, 1000.0, 8000.0] {
+            assert!((both(6, hz) - both(2, hz)).abs() < 1.0, "{hz}: {} {}", both(6, hz), both(2, hz));
+        }
+        let behind = both(0, 8000.0) - both(4, 8000.0);
+        assert!((3.0..6.0).contains(&behind), "{behind}");
+    }
+
+    #[test]
+    fn spatial_leaves_the_middle_alone_and_bass_in_both_ears() {
+        let run = |left: f32, right: f32, hz: f32| ears(hz, |tone| {
+            let mut x: Vec<f32> = (0..48_000).flat_map(|i| [left * tone(i), right * tone(i)]).collect();
+            Spatial::new(0.0, 0.0, false, 48_000.0).process(&mut x);
+            x
+        });
+        for hz in [60.0, 300.0, 1100.0, 3000.0, 10_000.0] {
+            let [l, r] = run(1.0, 1.0, hz);
+            assert!(l.abs() < 0.05 && r.abs() < 0.05, "voices keep their sound: {hz} Hz {l} {r}");
+        }
+        let side = |hz: f32| { let [l, r] = run(1.0, 0.0, hz); l - r };
+        assert!(side(80.0) < 1.5, "{}", side(80.0));
+        assert!(side(5000.0) > 8.0, "{}", side(5000.0));
     }
 
     #[test]

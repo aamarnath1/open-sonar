@@ -146,6 +146,7 @@
   .moods { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; } .moods button { padding: 5px 11px; border-radius: 99px; font-size: 12px; } .moods button.on { background: color-mix(in srgb, var(--c) 16%, var(--panel2)); border-color: var(--c); color: var(--fg); }
   .map { display: block; width: 100%; margin: 8px 0 4px; border-radius: 12px; background: var(--panel2); touch-action: none; user-select: none; } .map .ring { fill: none; stroke: var(--line2); stroke-dasharray: 2 4; } .map .wash { fill: var(--c); } .map .head { fill: var(--panel); stroke: var(--dim); stroke-width: 1.5; }
   .map .hit { fill: transparent; } .map .glow { fill: var(--c); opacity: .3; transition: transform .12s; } .map .dot { fill: var(--panel); stroke: var(--c); stroke-width: 2.5; } .map .spk { cursor: grab; } .map .spk:active { cursor: grabbing; } .map .spk:hover .dot { fill: var(--c); }
+  .pick .new { width: 100%; margin-top: 6px; padding: 7px 10px; text-align: left; color: var(--c); font-size: 13px; font-weight: 600; }
   input.tg.small { width: 34px; height: 20px; } input.tg.small::after { width: 14px; height: 14px; } input.tg.small:checked::after { transform: translateX(14px); }
 
   /* EQ curve */
@@ -788,6 +789,17 @@ function oddDevice(a, spatial) {
   if (spatial && a.spatial) return "Windows' own spatial sound (Dolby, DTS or Sonic) is on for this device too. Turn one of the two off.";
   return "";
 }
+// A preset of your own, from what the channel has now: name it, then change it in the editor.
+async function newPreset(ch, k) {
+  const now = S.channels.find(x => x.id === ch).profile, from = now ? now.id : P[ch][0].id;
+  const name = await ask("New preset", { text: "It starts as what you hear now, and your changes are saved in it.", value: "", ok: "Create" });
+  if (!name) return;
+  const made = await api("POST", `/api/v1/profiles/${ch}`, { from, name });
+  if (!made) return;
+  P[ch] = [...P[ch], { id: made.id, name: made.name, preset: false, source: "user" }];
+  await k.choose(made.id);
+  openEditor(ch);
+}
 // The presets of a channel: a button that opens a search field over the list.
 function presetPicker(ch, k) {
   const btn = k.pick.querySelector("button"); let pop = null;
@@ -795,7 +807,7 @@ function presetPicker(ch, k) {
   const open = () => {
     const cur = (S.channels.find(x => x.id === ch).profile || {}).id;
     pop = document.createElement("div"); pop.className = "pop";
-    pop.innerHTML = `<input type="search" placeholder="Search ${(P[ch] || []).length} presets" aria-label="Search presets" spellcheck="false"><div class="list" role="listbox"></div>`;
+    pop.innerHTML = `<input type="search" placeholder="Search ${(P[ch] || []).length} presets" aria-label="Search presets" spellcheck="false"><button class="new">+ New preset…</button><div class="list" role="listbox"></div>`;
     k.pick.append(pop); btn.setAttribute("aria-expanded", true);
     const input = pop.firstChild, list = pop.lastChild; let at = -1;
     const draw = () => {
@@ -811,6 +823,7 @@ function presetPicker(ch, k) {
     const mark = () => rows().forEach((b, i) => { b.classList.toggle("at", i === at); if (i === at) b.scrollIntoView({ block: "nearest" }); });
     const choose = async b => { close(); btn.focus(); if (b.dataset.code !== undefined) return presetFromCode(ch); const again = editing === ch; await k.choose(b.dataset.id); if (again) openEditor(ch); };
     input.oninput = draw;
+    pop.querySelector(".new").onclick = () => { close(); btn.focus(); newPreset(ch, k); };
     pop.onkeydown = e => {
       if (e.key === "Escape") { e.stopPropagation(); close(); btn.focus(); }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); at = Math.max(0, Math.min(rows().length - 1, at + (e.key === "ArrowDown" ? 1 : -1))); mark(); }
@@ -861,7 +874,7 @@ function renderChannels() {
       setText(k.about, a ? [aboutDevice(a), a.bits + " bit", a.rate / 1000 + " kHz", a.channels > 2 ? a.channels + " channels" : ""].filter(Boolean).join(" · ") : "");
       setText(k.odd, oddDevice(a, c.spatial));
       if (free(k.boost)) { k.boost.value = c.boost; setText(k.boostOut, c.boost ? `+${Math.round(c.boost)} dB` : "off"); }
-      setText(k.spatNote, !c.spatial ? "" : a && a.kind !== "headphones" ? "Spatial audio is made for headphones. If you listen on speakers here, leave it off." : c.id === "game" && S.surround.sinkChannels !== 8 ? "Games send stereo now. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
+      setText(k.spatNote, !c.spatial ? "" : a && a.kind !== "headphones" ? "Spatial audio is made for headphones. If you listen on speakers here, leave it off." : c.id === "game" && S.surround.sinkChannels !== 8 ? "Does the game have its own 3D sound (HRTF), like CS2 or Valorant? Use that and leave this off: two at once blur where sounds come from. This game sound is stereo now, so nothing can come from behind. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
     }
     if (!mic) continue;
     if (S.monitor) { if (free(k.monOn)) k.monOn.checked = S.monitor.enabled; setRange(k.monLevel, Math.round(S.monitor.level * 100)); }

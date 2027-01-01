@@ -35,9 +35,14 @@ if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\open-son
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Out "$env:TEMP\report-ok.txt"
 $r = Get-Content "$env:TEMP\report-ok.txt" -Raw
 if ($r -notmatch "(?m)^running" -or $r -notmatch "Processor:" -or $r -notmatch "own checks") { Write-Host $r; throw "the report misses something" }
+$window = & $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Try
+if ("$window" -notmatch "window: True, buttons: 5") { throw "the report window does not open: $window" }
 & $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Out "$env:TEMP\report-link.txt" -Link
 $link = (Get-Content "$env:TEMP\report-link.txt" -Raw).Trim()
 if ($link.Length -gt 4000 -or $link -notmatch "Does\+it\+run") { Write-Host $link; throw "the link to GitHub is too long or empty" }
+& $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Out "$env:TEMP\report-form.txt" -Link -NoAccount
+$link = (Get-Content "$env:TEMP\report-form.txt" -Raw).Trim()
+if ($link.Length -gt 7000 -or $link -notmatch "docs.google.com.*Does\+it\+run") { Write-Host $link; throw "the link to the form is too long or empty" }
 if ($r -match [regex]::Escape($env:USERNAME) -or $r -match [regex]::Escape($env:COMPUTERNAME)) { throw "the report names the user or the PC" }
 $broken = New-Item -ItemType Directory -Force "$env:TEMP\broken app"
 Copy-Item "$dir\report.ps1" $broken

@@ -46,8 +46,9 @@ Tried so far on one PC with a USB headset, monitors and a TV.
 
 - [x] Focus to immersive, close to far, five ready-made places, and a map with speakers to drag.
 - [x] 7.1 from games that send it.
-- [ ] Closer to real hearing. Measured on 2026-12-31 against a model of a head: the timing between the ears is right, but
-      bass is 10 dB too different between them (it should be almost equal), and front and back sound the same.
+- [x] Closer to real hearing, checked against a model of a head: bass is nearly equal in both ears, treble is not, voices
+      keep their sound, and with 7.1 what is behind you sounds a little duller than what is in front.
+- [ ] Measured heads (HRTF). The [SADIE II](https://www.york.ac.uk/sadie-project/database.html) set has a license that fits.
 - [ ] A version for speakers; it is for headphones today.
 - [ ] A test sound that walks around you.
 - [ ] A left/right balance, and mono for one ear.
@@ -116,7 +117,7 @@ Only two devices were tried here (Arctis Nova 7 Gen 2, Apex Pro TKL Wireless Gen
 - [ ] **Copy for an AI chat**: the same report with an introduction, so an AI assistant can help the user.
 - [x] A form for device reports on GitHub, filled in by hand with the result of `open-sonar-cli gear`.
 - [x] **Send**: opens GitHub's form filled in. No server and nothing sent by itself.
-- [ ] A way to send it without a GitHub account.
+- [x] A way to send it without a GitHub account.
 - [ ] A web page with the same report for people without open-sonar (WebHID: Chrome and Edge only).
 - [ ] Known devices list with model, firmware and what was confirmed, made from the reports.
 - Never in a report: serial numbers, user name, app names, typed keys. Never sent to a device: commands not

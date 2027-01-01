@@ -5,9 +5,10 @@
 # It only looks, except that it starts open-sonar if that is not running. Nothing is sent: the report is
 # shown first, and you choose to open GitHub with it, to save it as a file, or to close it.
 # Left out: your user name, the PC's name, serial numbers, and the names of your other programs.
-# -Out <file> writes the report there without a window, with -Link the address that opens GitHub (used by the tests).
+# -Out <file> writes the report there without a window, with -Link the address that opens GitHub, with -Link -NoAccount the one of the form.
+# -Try opens the window and closes it again. All of these are for the tests.
 
-param([string]$Out, [string]$App = $PSScriptRoot, [switch]$Link)
+param([string]$Out, [string]$App = $PSScriptRoot, [switch]$Link, [switch]$NoAccount, [switch]$Try)
 $ErrorActionPreference = "SilentlyContinue"
 $cli = Join-Path $App "open-sonar-cli.exe"
 $exe = Join-Path $App "open-sonar.exe"
@@ -111,10 +112,11 @@ Add-Part "Last lines of the log" {
     if (Test-Path $log) { Get-Content $log -Tail 80 }
 }
 
-# GitHub's page for a new report, filled in. Someone who is not signed in goes through GitHub's sign-in
-# page, which forgets an address of more than about 4000 characters: so the parts that say the most go
-# first, as far as they fit. The whole report is on the clipboard.
-function Get-Address([string]$said, [string]$report) {
+# The page to send a report on, filled in: GitHub's, or the maker's form for people without an account there.
+# Someone who is not signed in goes through GitHub's sign-in page, which forgets an address of more than about
+# 4000 characters; the form takes about 7000. So the parts that say the most go first, as far as they fit. The
+# whole report is on the clipboard.
+function Get-Address([string]$said, [string]$report, [switch]$NoAccount) {
     $size = { param($t) [uri]::EscapeDataString($t).Replace("%20", "+").Length }
     $parts = @{}
     foreach ($p in ($report -replace "`r", "") -split "(?m)^## ") { $name, $rest = $p -split "`n", 2; $parts[$name.Trim()] = "$rest".Trim() }
@@ -131,7 +133,7 @@ function Get-Address([string]$said, [string]$report) {
     $said = $said.Trim()
     if ($said.Length -gt 900) { $said = $said.Substring(0, 900) + "..." }
     $body = "(Shortened. The whole report is on your clipboard: Ctrl+A, then Ctrl+V here.)`n"
-    $left = 3700 - (& $size $said) - (& $size $body)
+    $left = $(if ($NoAccount) { 6700 } else { 3700 }) - (& $size $said) - (& $size $body)
     foreach ($name in $order.Keys) {
         if (-not $order[$name]) { continue }
         $head = $true
@@ -142,11 +144,13 @@ function Get-Address([string]$said, [string]$report) {
             $body += $add; $left -= $n; $head = $false
         }
     }
-    "https://github.com/aamarnath1/open-sonar/issues/new?template=report.yml&what=" + [uri]::EscapeDataString($said).Replace("%20", "+") + "&report=" + [uri]::EscapeDataString($body).Replace("%20", "+")
+    $page, $what, $whole = if ($NoAccount) { "https://docs.google.com/forms/d/e/1FAIpQLSeoRnFak8Yrz4eWWSl34GC64_7FtPsMInpb0bnLLkkpstZrxQ/viewform?usp=pp_url", "entry.1302648883", "entry.1518229517" }
+        else { "https://github.com/aamarnath1/open-sonar/issues/new?template=report.yml", "what", "report" }
+    "$page&$what=" + [uri]::EscapeDataString($said).Replace("%20", "+") + "&$whole=" + [uri]::EscapeDataString($body).Replace("%20", "+")
 }
 
 $report = Hide-Private $text.ToString()
-if ($Out -and $Link) { Set-Content -Path $Out -Value (Get-Address "test" $report) -Encoding ASCII; return }
+if ($Out -and $Link) { Set-Content -Path $Out -Value (Get-Address "test" $report -NoAccount:$NoAccount) -Encoding ASCII; return }
 if ($Out) { Set-Content -Path $Out -Value $report -Encoding UTF8; return }
 
 # ---- show it, and let the person decide ----
@@ -158,12 +162,12 @@ if (Test-Path $icon) { $form.Icon = New-Object System.Drawing.Icon $icon }
 $intro = New-Object System.Windows.Forms.Label -Property @{ Location = "16,14"; Size = "788,44"; Anchor = "Top,Left,Right"; Text = "What went wrong? Fill in what you can:" }
 $intro.Height = 22
 $said = New-Object System.Windows.Forms.TextBox -Property @{ Location = "16,40"; Size = "788,84"; Anchor = "Top,Left,Right"; Multiline = $true; ScrollBars = "Vertical"; AcceptsReturn = $true; Text = "What I did: `r`nWhat happened: `r`nWhat I expected: " }
-$below = New-Object System.Windows.Forms.Label -Property @{ Location = "16,134"; Size = "788,42"; Anchor = "Top,Left,Right"; Text = "This is everything in the report. Nothing leaves this PC until you press Send. Your name, serial numbers and other programs' names are left out; delete what you do not want to share: reports on GitHub are public." }
+$below = New-Object System.Windows.Forms.Label -Property @{ Location = "16,134"; Size = "788,42"; Anchor = "Top,Left,Right"; Text = "This is everything in the report. Nothing leaves this PC until you press Send. Your name, serial numbers and other programs' names are left out; delete what you do not want to share." }
 $box = New-Object System.Windows.Forms.TextBox -Property @{ Location = "16,180"; Size = "788,400"; Anchor = "Top,Bottom,Left,Right"; Multiline = $true; ScrollBars = "Both"; WordWrap = $false; AcceptsReturn = $true; Font = (New-Object System.Drawing.Font "Consolas", 9); Text = ($report -replace "(?<!`r)`n", "`r`n") }
 # One line that says what just happened, or what to do next; words in it can be links.
 $next = New-Object System.Windows.Forms.LinkLabel -Property @{ Location = "16,590"; Size = "788,42"; Anchor = "Bottom,Left,Right"; TextAlign = "MiddleLeft" }
-$at = @(@("Send with GitHub", 16, 170), @("Copy everything", 194, 150), @("Save as a file", 352, 140), @("Close", 714, 90))
-$send, $copy, $save, $close = foreach ($b in $at) { New-Object System.Windows.Forms.Button -Property @{ Text = $b[0]; Location = "$($b[1]),644"; Size = "$($b[2]),36"; Anchor = "Bottom,Left" } }
+$at = @(@("Send with GitHub", 16, 160), @("Send without an account", 184, 200), @("Copy everything", 392, 140), @("Save as a file", 540, 130), @("Close", 714, 90))
+$send, $private, $copy, $save, $close = foreach ($b in $at) { New-Object System.Windows.Forms.Button -Property @{ Text = $b[0]; Location = "$($b[1]),644"; Size = "$($b[2]),36"; Anchor = "Bottom,Left" } }
 $close.Anchor = "Bottom,Right"
 $hop = Join-Path $env:TEMP "open-sonar-report.html"
 function Get-Whole { "$($said.Text.Trim())`r`n`r`n$($box.Text)" }
@@ -172,18 +176,23 @@ function Show-Next([string]$line, [hashtable]$links = @{}) {
     $next.Text = $line
     foreach ($word in $links.Keys) { [void]$next.Links.Add($line.IndexOf($word), $word.Length, $links[$word]) }
 }
-function Open-GitHub {
+function Open-Page([switch]$NoAccount) {
     # Windows does not start a browser with an address this long, so a small page passes it on.
-    $address = (Get-Address $said.Text $box.Text).Replace("&", "&amp;")
-    Set-Content -Path $hop -Value "<!doctype html><meta http-equiv=`"refresh`" content=`"0;url=$address`"><title>Opening GitHub</title>" -Encoding UTF8
+    $address = (Get-Address $said.Text $box.Text -NoAccount:$NoAccount).Replace("&", "&amp;")
+    Set-Content -Path $hop -Value "<!doctype html><meta http-equiv=`"refresh`" content=`"0;url=$address`"><title>Opening the page</title>" -Encoding UTF8
     Start-Process $hop
 }
 $file = Join-Path ([Environment]::GetFolderPath("Desktop")) "open-sonar-report.txt"
-$next.Add_LinkClicked({ param($s, $e) if ($e.Link.LinkData -eq "github") { Open-GitHub } else { Start-Process explorer.exe "/select,`"$file`"" } })
+$next.Add_LinkClicked({ param($s, $e) if ($e.Link.LinkData -eq "github") { Open-Page } else { Start-Process explorer.exe "/select,`"$file`"" } })
 $send.Add_Click({
     [System.Windows.Forms.Clipboard]::SetText((Get-Whole))
-    Open-GitHub
+    Open-Page
     Show-Next "GitHub opens, filled in: press Create there. The whole report is copied too, if you want to paste it (Ctrl+V)."
+})
+$private.Add_Click({
+    [System.Windows.Forms.Clipboard]::SetText((Get-Whole))
+    Open-Page -NoAccount
+    Show-Next "A Google form opens, filled in: press Submit there. Only the maker of open-sonar reads it. The whole report is copied too (Ctrl+V)."
 })
 $copy.Add_Click({
     [System.Windows.Forms.Clipboard]::SetText((Get-Whole))
@@ -191,12 +200,13 @@ $copy.Add_Click({
 })
 $save.Add_Click({
     Set-Content -Path $file -Value (Get-Whole) -Encoding UTF8
-    Show-Next "Saved on your desktop as open-sonar-report.txt: show the file. Send it to whoever gave you open-sonar, or open GitHub and drag the file into the page." @{ "show the file" = "file"; "open GitHub" = "github" }
+    Show-Next "Saved on your desktop as open-sonar-report.txt: show the file. Send it to someone, or open GitHub and drag the file into the page." @{ "show the file" = "file"; "open GitHub" = "github" }
 })
 $close.Add_Click({ $form.Close() })
-Show-Next "No GitHub account? Copy it or save it, and send it to whoever gave you open-sonar."
-$form.Controls.AddRange(@($intro, $said, $below, $box, $next, $send, $copy, $save, $close))
+Show-Next "GitHub: everybody can read it, and you see what becomes of it. Without an account: only the maker of open-sonar reads it."
+$form.Controls.AddRange(@($intro, $said, $below, $box, $next, $send, $private, $copy, $save, $close))
 $form.Add_Shown({ $form.Activate(); $said.Focus(); $said.Select(12, 0) })
+if ($Try) { $form.Show(); "window: $($form.Visible), buttons: $(@($send, $private, $copy, $save, $close).Count)"; $form.Close(); return }
 [void]$form.ShowDialog()
 Start-Sleep -Seconds 3 # a browser that is only starting still needs the page
 Remove-Item $hop

@@ -49,12 +49,14 @@ an icon and a name for each of your devices.
   quieter, sideways for the pitch. The names under it say what is where (rumble, bass, warmth, voices, footsteps,
   detail, sparkle). Double-click puts a point back to 0. A ready-made preset stays as it is: your change becomes your
   own copy, which you can rename.
+- **+ New preset** (top of the preset list) makes one of your own from what you hear now: name it, and change it.
 - **Share** copies a preset as a code. **Add from a share code** (at the end of the preset list) shows the curve before you
   keep it. Color themes have the same in My gear. Nothing is uploaded.
 - **Spatial audio** is for headphones: sound comes from around you instead of from inside your head. Pick a place (Close
   up, Natural, Immersive, Cinema, Concert), or drag a speaker on the map: around you is focused to immersive, away
   from you is close to far. The sliders do the same.
-  The mix is made from loudness and timing alone, so front and back are hard to tell apart.
+  Only real 7.1 (below) can put sounds behind you. Does the game have 3D sound of its own (HRTF, as in CS2 and Valorant)?
+  Use that and leave Spatial audio off: two at once blur where sounds come from.
 - **Smart volume** (Edit EQ) turns quiet parts up and loud parts down over a few seconds. Low, medium and high is how loud
   it all ends up. Leave it off in shooters: it hides how far away a sound is.
 - **Volume boost** goes above 100%. Loud peaks are held back so that it does not crackle.
@@ -171,7 +173,8 @@ leaves such an app without a preset so that nothing plays twice.
 4. The log is in `%LOCALAPPDATA%\open-sonar\open-sonar.log`.
 
 5. **Report a problem** (Start menu, or Settings › Make a report) shows you everything it collected. **Send with GitHub**
-   opens a page there, filled in; it is public once you press Create. **Copy everything** and **Save as a file** are for
+   opens a page there, filled in; it is public once you press Create. **Send without an account** opens a Google form, filled in, that only the maker of
+   open-sonar reads. **Copy everything** and **Save as a file** are for
    everywhere else.
 
 ## Try it
