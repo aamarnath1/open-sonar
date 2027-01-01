@@ -50,6 +50,19 @@ The mic needs a virtual microphone for other apps to pick: VB-Cable.
 - "Accepted" from a device proves little: some accept a wrong command and ignore it. Look, feel, or read the
   value back.
 
+## Keys that do something else
+
+`src/remap.rs`. A low-level keyboard hook on a thread of its own compares the place of each key (scan code) with a
+table and answers "pass" or "swallow"; another thread sends the new keys, marked so that the hook ignores them. There is
+no hook while no key is changed.
+
+- What a press sent down is what its release lets go, also when the profile changed in between. Pausing and quitting
+  let go at once; after a crash the watchdog does.
+- Windows drops a hook that answers late, without a word. So it is put in again every 5 s, which also covers sleep.
+- While an administrator's window, a password screen or the tray menu is in front, the hook hears nothing. Held keys
+  are let go before and after.
+- Combinations are ordinary Windows hotkeys (`src/hotkeys.rs`) and need no hook.
+
 ## Page
 
 `ui/index.html` is built into the exe. Controls are made once and updated in place, never while someone is using

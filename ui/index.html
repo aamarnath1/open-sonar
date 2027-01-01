@@ -328,6 +328,13 @@
   .scr .line label { display: flex; align-items: center; gap: 6px; }
   .rail label { align-items: center; }
   .rail .check { justify-content: flex-start; }
+  /* ---- keys that do something else ---- */
+  .does { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .does [hidden] { display: none !important; } .does label { display: inline-flex; align-items: center; gap: 5px; }
+  .does input[type=checkbox] { width: auto; margin: 0; } .does input:not([type=checkbox]) { width: 120px; margin: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); color: var(--fg); font: inherit; } .does input[data-f=open] { width: min(420px, 100%); }
+  dialog .keydoes, dialog .does { justify-content: flex-start; }
+  .keydoes { margin-top: 4px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel2); font-size: 13px; color: var(--dim); } .keydoes b { color: var(--fg); font-size: 14px; } .keydoes .does { margin: 10px 0; }
+  .keydoes .go { background: var(--accfill); border-color: var(--accfill); color: #fff; } .keydoes .warn { margin: 0 0 10px; } .keydoes .warn, dialog .warn { color: var(--warntext); }
+  #hkOwn .set { padding: 7px 0; border: 0; } #hkOwn .bad b { color: var(--red, #ff5a5a); } #hkOwn .end { display: flex; gap: 8px; }
   body.gearPage main { max-width: 1400px; }
   #hsPanel[hidden] { display: none; }
   #hsPanel { border-width: 1.5px; border-radius: 16px; padding: 16px; }
@@ -419,6 +426,8 @@ setLook(); prefersLight.onchange = setLook;
     <section id="hkPanel"><h3>Hotkeys</h3>
       <label class="set"><span><b>Use hotkeys</b><small>They work in games too. Click a field and press the keys you want; clear it to turn that one off.</small></span><input type="checkbox" class="tg" id="hkOn"></label>
       <div id="hkGrid"></div>
+      <div id="hkMore"><div id="hkOwn"></div>
+        <div class="set"><span><small>More combinations: open an app, a Windows shortcut, a media key, a keyboard profile, volumes and presets. For a single key, see Keys in My gear.</small></span><button id="hkAdd">+ Add</button></div></div>
     </section>
     <section><h3>open-sonar</h3>
       <div class="set"><span><b>Look</b><small>Automatic follows Windows.</small></span><select id="look" aria-label="Look"><option value="">Automatic</option><option value="dark">Dark</option><option value="light">Light</option></select></div>
@@ -1112,6 +1121,7 @@ function renderTop() {
       inp.title = S.hotkeys.failed.includes(action) ? "Another program already uses this combination" : label;
     }
   }
+  renderOwnKeys();
   const wd = S.windowsDefaults || {}, dn = (list, id) => { const d = list.find(x => x.id === id); return d ? shortName(d.name) : id ? "?" : "none"; };
   setText($("winDefaults"), `Now: output ${dn(S.outputs, wd.output)} · calls ${dn(S.outputs, wd.communications)} · input ${dn(S.inputs, wd.input)}`);
   setOptions($("default"), `<option value="">stay where they are</option>` + CHANS.map(c => `<option value="${c}">${cap(c)}</option>`).join(""), S.defaultChannel);
@@ -1379,6 +1389,10 @@ function gearCard(d) {
         <div data-g="rapidBox"><label class="check" title="A key lets go as soon as it moves up a little, and types again as soon as it moves down. Good for stopping fast in shooters."><input type="checkbox" data-g="rapidOn"> Rapid trigger <span class="beta">untested</span></label>
         <label title="How far a key moves before it lets go or types again">Distance <output></output><input type="range" min="0.1" max="2" step="0.1" data-g="rapid"></label>
         <span class="note">Nobody has tried this on a real keyboard yet. Turn it on, tap keys quickly, and tell us how it feels. Turning it off puts the keys back.</span></div></div></section>
+      <section data-for="remap"><h3><button data-mode="remap">Keys</button></h3><div class="body">
+        <label class="check" title="Off: every key is itself again, until you turn it on. What you chose stays."><input type="checkbox" data-r="on"> Use changed keys</label>
+        <span class="note">A key can be another key or do something else. It is saved in the profile, and works on every keyboard of this PC while open-sonar runs.</span>
+        <span class="note">Some games ignore or dislike keys sent by software. Not possible: the SteelSeries key, right Alt (AltGr), Win+L, Ctrl+Alt+Del, and password screens.</span></div></section>
       <section data-for="screen"><h3><button data-mode="screen">Screen</button></h3><div class="body">
         <select data-s="mode" aria-label="What the screen shows"><option value="off">Keyboard's own</option><option value="live">Live info</option><option value="picture">Picture or GIF</option><option value="pet">Pet</option></select>
         <div class="body" style="padding:0" data-s="look">
@@ -1407,7 +1421,9 @@ function gearCard(d) {
           <div class="picks shots">${COMMUNITY.map(([n], i) => `<button data-gif="${i}"><img alt=""><b>${n}</b></button>`).join("")}</div></details></div></div>
     <div class="kbbox"><div class="kb"></div></div>
     <div class="gbar"><span>Select</span>${Object.keys(QUICK).map(n => `<button class="quick" data-q="${n}">${n}</button>`).join("")}<button class="quick" data-g="none">Clear</button><span class="note end" data-g="hint"></span></div>
-    <div class="presets"><div data-to="light"><h4>Your themes <button class="quick" data-undo="light">Undo</button></h4>
+    <div class="presets"><div data-to="remap"><div class="keydoes"><p class="warn" data-r="blocked" hidden></p><b data-r="what"></b><div data-r="pick"></div>
+        <div class="line" data-r="end"><button class="go" data-r="set">Set</button><button data-r="reset">Itself again</button></div></div></div>
+      <div data-to="light"><h4>Your themes <button class="quick" data-undo="light">Undo</button></h4>
         <div class="maker" data-g="maker" hidden></div><div class="picks" data-g="mine"></div>
         <h4>Ready-made themes</h4>
         <div class="picks">${THEMES.map(([n, how, c], i) => `<button data-theme="${i}"><span class="strip" style="background:${themeStrip(how, c.split(" "))}"></span><b>${n}</b></button>`).join("")}</div></div>
@@ -1624,6 +1640,12 @@ function gearCard(d) {
     const v = e.type === "checkbox" ? e.checked : e.dataset.set === "font" ? e.value : +e.value;
     e.blur(); sendScreen({ [e.dataset.set]: v });
   });
+
+  const r = n => q(`[data-r=${n}]`);
+  guard(r("on")).onchange = async () => { gearBusy++; const j = await api("PUT", "/api/v1/remaps", { enabled: r("on").checked }); gearBusy++; if (j) gearData = j; renderGear(); };
+  const sendKeys = what => gearPut(d.name, "remap", { keys: [...g.sel], do: what });
+  r("set").onclick = async () => { const what = g.does.get(); if (what && await sendKeys(what)) { g.sel.clear(); renderGear(); } };
+  r("reset").onclick = async () => { if (await sendKeys(null)) { g.sel.clear(); renderGear(); } };
 
   // Profiles. `now` is the keyboard as last loaded: `d` is only its first look.
   const p = n => q(`[data-p=${n}]`), now = () => gearData.devices.find(x => x.name === d.name) || d;
@@ -1855,7 +1877,113 @@ function renderGear() {
   g.el.querySelectorAll("[data-level]").forEach(b => mark(b, depths.length > 0 && depths.every(mm => mm === LEVELS[b.dataset.level][1])));
   g.el.querySelectorAll("[data-undo]").forEach(b => { b.hidden = g.undo[b.dataset.undo]?.profile !== d.activeProfile; });
   g.el.querySelectorAll(".gbar > :not(.end)").forEach(e => { e.hidden = screen; });
+  if (g.mode === "remap") renderKeys(g, d);
   g.el.querySelectorAll("[data-q]").forEach(b => { b.disabled = !QUICK[b.dataset.q].some(k => g.keys[k] && !g.keys[k].disabled); });
+}
+// ---- keys and combinations that do something else ----
+const USB = {}; // the browser's name of a key's place -> USB key code
+[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].forEach((c, i) => { USB["Key" + c] = 4 + i; }); [..."1234567890"].forEach((c, i) => { USB["Digit" + c] = 0x1e + i; });
+"Enter Escape Backspace Tab Space Minus Equal BracketLeft BracketRight Backslash".split(" ").forEach((c, i) => { USB[c] = 0x28 + i; });
+"Semicolon Quote Backquote Comma Period Slash CapsLock".split(" ").forEach((c, i) => { USB[c] = 0x33 + i; });
+"PrintScreen ScrollLock Pause Insert Home PageUp Delete End PageDown ArrowRight ArrowLeft ArrowDown ArrowUp NumLock NumpadDivide NumpadMultiply NumpadSubtract NumpadAdd NumpadEnter Numpad1 Numpad2 Numpad3 Numpad4 Numpad5 Numpad6 Numpad7 Numpad8 Numpad9 Numpad0 NumpadDecimal IntlBackslash ContextMenu".split(" ").forEach((c, i) => { USB[c] = 0x46 + i; });
+for (let i = 1; i <= 24; i++) USB["F" + i] = (i <= 12 ? 0x39 : 0x5b) + i;
+"ControlLeft ShiftLeft AltLeft MetaLeft ControlRight ShiftRight AltRight MetaRight".split(" ").forEach((c, i) => { USB[c] = 0xe0 + i; });
+const PLACE = Object.fromEntries(Object.entries(USB).map(([c, k]) => [k, c]));
+const KEY_NAMES = { 0x28: "Enter", 0x2a: "Backspace", 0x2c: "Space", 0x39: "Caps Lock", 0x64: "< >", 0x65: "Menu", 0xe0: "Ctrl", 0xe1: "Shift", 0xe2: "Alt", 0xe3: "Win", 0xe4: "Right Ctrl", 0xe5: "Right Shift", 0xe6: "Right Alt", 0xe7: "Right Win" };
+let typed = null; // what this PC's keyboard layout types at each place, where the browser tells
+navigator.keyboard?.getLayoutMap?.().then(m => { typed = m; }).catch(() => {});
+function keyName(k) {
+  const own = typed?.get(PLACE[k]); // on a German keyboard Z is where a US one has Y
+  const label = ROWS.flat().find(x => x[0] === k && typeof x !== "string")?.[1];
+  return KEY_NAMES[k] || (k >= 0x53 && k <= 0x63 ? "Numpad " + label.replace("Ent", "Enter").replace("Num", "Lock") : own?.trim() ? own.toUpperCase() : label || (PLACE[k] || "key " + k));
+}
+const NO_REMAP = [0xe6, 0xf0, 0xfb];
+const MEDIA_KEYS = { playPause: "Play / pause", next: "Next track", previous: "Previous track", stop: "Stop", volumeUp: "Windows volume up", volumeDown: "Windows volume down", mute: "Windows mute" };
+const WIN_KEYS = [["Take a screenshot of a part", [0xe3, 0xe1, 0x16]], ["Show the desktop", [0xe3, 0x07]], ["Clipboard history", [0xe3, 0x19]], ["File Explorer", [0xe3, 0x08]], ["All windows", [0xe3, 0x2b]], ["Task Manager", [0xe0, 0xe1, 0x29]],
+  ["Emoji", [0xe3, 0x37]], ["Game Bar", [0xe3, 0x0a]], ["Close the window", [0xe2, 0x3d]], ["Next desktop", [0xe3, 0xe0, 0x4f]], ["Previous desktop", [0xe3, 0xe0, 0x50]]];
+const ACTION_NAMES = { micMute: "Mute / unmute mic", cycleOutput: "Game + Media: next output", chatMixGame: "ChatMix: more game", chatMixChat: "ChatMix: more chat", masterUp: "Master volume up", masterDown: "Master volume down", masterMute: "Mute / unmute everything" };
+for (const c of CHANS) Object.assign(ACTION_NAMES, { [c + "Up"]: `${cap(c)} volume up`, [c + "Down"]: `${cap(c)} volume down`, [c + "Mute"]: `Mute / unmute ${cap(c)}`, [c + "Preset"]: `${cap(c)}: next preset` });
+Object.assign(ACTION_NAMES, { micUp: "Mic volume up", micDown: "Mic volume down", micPreset: "Mic: next preset" });
+const sameKeys = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function doesText(w) { // in words, for a title or a list
+  if (w.keys) return !w.keys.length ? "Nothing" : WIN_KEYS.find(x => sameKeys(x[1], w.keys))?.[0] || w.keys.map(keyName).join("+");
+  return w.media ? MEDIA_KEYS[w.media] : w.open ? "Open " + w.open.split("\\").pop() : w.profile ? `Profile "${w.profile}"` : ACTION_NAMES[w.action] || w.action;
+}
+const doesShort = w => w.keys ? w.keys.length ? w.keys.map(keyName).join("+") : "off" : w.media ? "media" : w.open ? "open" : w.profile || "action";
+// Controls to choose what a key or combination does. `get` gives it, or null after saying what is missing.
+function doesPicker(w) {
+  const el = document.createElement("div"); el.className = "does";
+  const kind = !w ? "keys" : w.keys ? !w.keys.length ? "none" : WIN_KEYS.some(x => sameKeys(x[1], w.keys)) ? "win" : "keys" : Object.keys(w)[0];
+  const options = (list, now) => list.map(([v, t]) => `<option value="${esc(v)}" ${v === String(now ?? "") ? "selected" : ""}>${esc(t)}</option>`).join("");
+  const held = kind === "keys" && w ? w.keys.slice(0, -1) : [], last = kind === "keys" && w ? w.keys[w.keys.length - 1] : "";
+  const profiles = [...new Set(gearData ? gearData.devices.flatMap(d => d.profiles.map(p => p.name)) : [])];
+  if (w?.profile && !profiles.includes(w.profile)) profiles.push(w.profile);
+  el.innerHTML = `<select data-f="kind" aria-label="What it does">${options([["keys", "Another key or combination"], ["media", "Media key"], ["win", "Windows shortcut"], ["open", "Open an app or file"], ["profile", "Keyboard profile"], ["action", "open-sonar"], ["none", "Nothing"]], kind)}</select>
+    <span data-k="keys" class="does">${[[0xe0, "Ctrl"], [0xe1, "Shift"], [0xe2, "Alt"], [0xe3, "Win"]].map(([k, n]) => `<label><input type="checkbox" value="${k}" ${held.includes(k) ? "checked" : ""}> ${n}</label>`).join("")}
+      <select data-f="key" aria-label="Key">${options([["", "Choose a key…"], ...Object.values(USB).filter(k => k !== 0xe6).map(k => [String(k), keyName(k)])], last)}</select><input data-f="press" placeholder="or press it here" aria-label="Or press it here" readonly></span>
+    <select data-k="media" data-f="media" aria-label="Media key">${options(Object.entries(MEDIA_KEYS), w?.media)}</select>
+    <select data-k="win" data-f="win" aria-label="Windows shortcut">${options(WIN_KEYS.map(([n, k]) => [k.join(), n]), w?.keys?.join())}</select>
+    <input data-k="open" data-f="open" aria-label="Full path" spellcheck="false" placeholder="C:\\Games\\game.exe" value="${esc(w?.open || "")}" title="In File Explorer: right-click the file, Copy as path, and paste it here">
+    <select data-k="profile" data-f="profile" aria-label="Profile">${options(profiles.map(p => [p, p]), w?.profile)}</select>
+    <select data-k="action" data-f="action" aria-label="Action">${options(Object.entries(ACTION_NAMES), w?.action)}</select>`;
+  const f = n => el.querySelector(`[data-f=${n}]`), boxes = [...el.querySelectorAll("[type=checkbox]")];
+  const draw = () => el.querySelectorAll("[data-k]").forEach(e => { e.hidden = e.dataset.k !== f("kind").value; });
+  f("kind").onchange = draw; draw();
+  f("press").onkeydown = e => {
+    const k = USB[e.code]; if (!k || k === 0xe6 || e.key === "Tab") return;
+    e.preventDefault(); e.stopPropagation();
+    const on = [e.ctrlKey, e.shiftKey, e.altKey, e.metaKey], own = k >= 0xe0 ? (k & 3) : -1;
+    boxes.forEach((b, i) => { b.checked = on[i] && i !== own; }); f("key").value = k;
+  };
+  const get = () => {
+    const how = f("kind").value;
+    if (how === "none") return { keys: [] };
+    if (how === "win") return { keys: f("win").value.split(",").map(Number) };
+    if (how === "keys") return f("key").value ? { keys: [...boxes.filter(b => b.checked).map(b => +b.value), +f("key").value] } : (say("Choose a key first."), null);
+    const v = f(how).value.trim().replace(/^"|"$/g, "");
+    return v ? { [how]: v } : (say(how === "open" ? "Type or paste the full path first." : "There is nothing to choose."), null);
+  };
+  return { el, get };
+}
+function renderKeys(g, d) {
+  const r = n => g.el.querySelector(`[data-r=${n}]`), on = gearData.remaps.enabled, by = gearData.remaps.blockedBy;
+  // Nothing here goes to the keyboard itself, so it also works while GG runs or the keyboard sleeps.
+  g.el.querySelectorAll("[data-for=remap] input, [data-to=remap] :is(button, input, select)").forEach(e => { e.disabled = false; });
+  if (free(r("on"))) r("on").checked = on;
+  for (const [k, b] of Object.entries(g.keys)) {
+    const w = d.remap[k];
+    b.disabled = NO_REMAP.includes(+k); setText(b.querySelector("small"), w ? doesShort(w) : ""); b.title = w ? `${keyName(+k)}: ${doesText(w)}` : "";
+  }
+  for (const k of NO_REMAP) g.sel.delete(k);
+  const sel = [...g.sel], now = sel.length ? d.remap[sel[0]] : null, shown = JSON.stringify([sel, now, d.activeProfile]);
+  r("blocked").hidden = !by; setText(r("blocked"), by ? `Changed keys did nothing in ${by}: it runs as administrator, and Windows keeps other programs' keys away from it.` : "");
+  setText(r("what"), !sel.length ? Object.keys(d.remap).length ? "Click a key to change what it does." : "No key is changed in this profile. Click one." : `${sel.length > 3 ? sel.length + " keys" : sel.map(keyName).join(", ")} ${sel.length > 1 ? "become" : "becomes"}:`);
+  r("end").hidden = r("pick").hidden = !sel.length; r("reset").hidden = !sel.some(k => d.remap[k]);
+  if (sel.length && g.doesFor !== shown) { g.doesFor = shown; g.does = doesPicker(now); r("pick").replaceChildren(g.does.el); }
+  setText(g.el.querySelector("[data-g=hint]"), on ? "" : "Changed keys are off: every key is itself.");
+}
+// The user's own combinations, in Settings.
+function renderOwnKeys() {
+  const mine = Object.entries(S.keyActions || {});
+  $("hkMore").hidden = !(S.hotkeys && S.hotkeys.enabled);
+  setHTML($("hkOwn"), mine.map(([k, w]) => { const bad = S.hotkeys.failed.includes(k); return `<div class="set ${bad ? "bad" : ""}"><span><b>${esc(k)}</b><small>${esc(doesText(w))}${bad ? ". Another program already uses this combination." : ""}</small></span><span class="end"><button data-own="${esc(k)}">Edit</button><button data-gone="${esc(k)}" aria-label="Remove ${esc(k)}">✕</button></span></div>`; }).join(""));
+}
+async function askKeys(combo) {
+  if (!gearData) await loadGear(); // for the names of the profiles
+  const d = document.createElement("dialog"), does = doesPicker(combo ? S.keyActions[combo] : { action: "masterMute" });
+  d.style.width = "min(620px, 92vw)";
+  d.innerHTML = `<form><b>${combo ? "Change a combination" : "New combination"}</b><p>Click the field and press the keys, for example Ctrl+Alt+P.</p><input data-combo spellcheck="false" aria-label="Keys" value="${esc(combo || "")}"><p>What it does</p><div class="keydoes"></div><p class="warn" data-why></p><div><button type="button">Cancel</button><button class="go">Save</button></div></form>`;
+  d.querySelector(".keydoes").append(does.el);
+  const keys = d.querySelector("[data-combo]"); pressToFill(keys);
+  d.querySelector("[type=button]").onclick = () => d.close();
+  d.querySelector("form").onsubmit = async e => {
+    e.preventDefault();
+    const why = () => setText(d.querySelector("[data-why]"), $("msg").textContent); // the page is behind the dialog
+    const what = does.get(); if (!what) return why();
+    if (await act("PUT", "/api/v1/key-actions", { keys: keys.value.trim(), do: what, ...(combo ? { replaces: combo } : {}) })) d.close(); else why();
+  };
+  d.onclose = () => d.remove();
+  document.body.append(d); d.showModal(); keys.focus();
 }
 function renderProfile(g, d, ggRunning) {
   const p = n => g.el.querySelector(`[data-p=${n}]`), mine = d.profiles.find(x => x.name === d.activeProfile);
@@ -1886,6 +2014,8 @@ document.querySelectorAll("[data-hs]").forEach(el => {
   el.onchange = () => { if (el.type === "range") setText(el.parentElement.querySelector("output"), el.value); send(); };
   if (el.type === "range") el.oninput = el.onchange; // the others fire both events for one change
 });
+$("hkAdd").onclick = () => askKeys();
+$("hkOwn").onclick = e => { const b = e.target.closest("button"); if (!b) return; if (b.dataset.own) askKeys(b.dataset.own); else act("PUT", "/api/v1/key-actions", { keys: b.dataset.gone, do: null }); };
 // Hotkeys: one row per action; a change is sent when the field loses focus or Enter is pressed.
 const HOTKEYS = [["micMute", "Mute / unmute mic"], ["gameUp", "Game volume up"], ["gameDown", "Game volume down"],
   ["mediaUp", "Media volume up"], ["mediaDown", "Media volume down"], ["cycleOutput", "Game + Media: next output"]];
@@ -1893,16 +2023,19 @@ $("hkGrid").innerHTML = HOTKEYS.map(([a, l]) => `<label class="set"><span><b>${l
 for (const [action] of HOTKEYS) {
   const inp = guard($("hk-" + action));
   inp.onchange = () => act("PUT", "/api/v1/hotkeys", { keys: { [action]: inp.value.trim() || null } });
-  // Pressing a combination fills it in; typing it still works.
+  pressToFill(inp);
+}
+// Pressing a combination fills it in; typing it still works.
+function pressToFill(inp) {
   inp.onkeydown = e => {
-    if (e.key === "Enter") return inp.blur();
+    if (e.key === "Enter" && inp.onchange) return inp.blur();
     if (!(e.ctrlKey || e.altKey || e.metaKey) || e.getModifierState("AltGraph")) return;
     const key = /^(Key[A-Z]|Digit\d)$/.test(e.code) ? e.code.slice(-1) : /^F\d+$/.test(e.code) ? e.code
       : { ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right", PageUp: "PgUp", PageDown: "PgDn", Home: "Home", End: "End", Space: "Space", Insert: "Insert", Delete: "Delete" }[e.code];
     if (!key || (e.ctrlKey && !e.altKey && !e.shiftKey && /^[ACVXZ]$/.test(key))) return; // copy, paste and undo keep working
     e.preventDefault();
     inp.value = [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+");
-    inp.onchange();
+    inp.onchange?.();
   };
 }
 guard($("hkOn")).onchange = () => act("PUT", "/api/v1/hotkeys", { enabled: $("hkOn").checked });

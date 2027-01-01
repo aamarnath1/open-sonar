@@ -56,14 +56,14 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 **How:** a new `src/remap.rs` with a low-level keyboard hook on its own thread. The hook only looks up a table; a second thread sends the keys.
 
 **Accept when**
-- [ ] A mapped to B gives exactly one B down and one B up, and no A, in Notepad and in a raw key logger.
-- [ ] 1,000 presses with profile switches while keys are held leave no key stuck.
-- [ ] Quitting, pausing or killing open-sonar gives every key back at once.
-- [ ] The hook answers within 1 ms in 99 of 100 presses. It comes back by itself after sleep.
-- [ ] The page says so when the app in front runs as administrator, where Windows blocks remaps.
-- [ ] It works with German and US layouts.
+- [ ] A mapped to B gives exactly one B down and one B up, and no A, in Notepad and in a raw key logger. *Raw key logger: yes, with F13 and F14. Notepad: by hand.*
+- [x] 1,000 presses with profile switches while keys are held leave no key stuck. *1,000 down, 1,000 up in the logger.*
+- [x] Quitting, pausing or killing open-sonar gives every key back at once. *Pause and quit 1-3 ms; after a kill, the watchdog's release 2-12 ms.*
+- [ ] The hook answers within 1 ms in 99 of 100 presses. It comes back by itself after sleep. *Answers in 0.03 ms (99 of 100), slowest 0.1 ms. A hook that was taken away is back within 5 s. Real sleep: by hand.*
+- [ ] The page says so when the app in front runs as administrator, where Windows blocks remaps. *Built, and it knows such programs; seen with a real one: by hand.*
+- [ ] It works with German and US layouts. *Keys go by their place, not their letter. Typed on a German layout: by hand.*
 
-**Cannot:** Win+L, Ctrl+Alt+Del, password screens, the SteelSeries key, AltGr (at first). Some games ignore or dislike keys sent by software.
+**Cannot:** Win+L, Ctrl+Alt+Del, password screens, the SteelSeries key, AltGr (at first). Some games ignore or dislike keys sent by software. Windows does not tell which keyboard a key is on, so a remap counts on all of them. It is kept in a SteelSeries keyboard's profile, so without such a keyboard there is no place for it yet; combinations (K2) work without one.
 
 **First:** M1.
 
@@ -73,7 +73,7 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 **Accept when**
 - [ ] Each kind works from a normal app and from a full-screen game.
 - [ ] An app that no longer exists shows a message and does nothing else.
-- [ ] Two uses of the same key are refused with a reason. Today's hotkeys keep working.
+- [x] Two uses of the same key are refused with a reason. Today's hotkeys keep working. *Also on a remapped key: with Ctrl+Alt held it stays itself.*
 
 ### K3. Macros (0.11)
 **Does:** record keys with their timing, edit the delays, or type a text. Play once, a number of times, or while held.
