@@ -128,6 +128,7 @@
   .side .extra.also { grid-template-columns: 1fr minmax(0, 190px); margin-top: 8px; } .two { display: grid; gap: 8px; margin-top: 6px; }
   .out { display: grid; grid-template-columns: 62px minmax(0, 1fr) 52px; align-items: center; gap: 6px 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel2); font-size: 12px; color: var(--dim); }
   .out b { grid-column: 1 / 3; color: var(--fg); font-size: 13px; } .out .mute { justify-self: end; } .out output { text-align: right; font-variant-numeric: tabular-nums; }
+  .map .walker { pointer-events: none; fill: var(--fg); stroke: var(--c); stroke-width: 3; }
   .own { grid-column: 2 / -1; display: flex; gap: 8px; } .own select { flex: 1; min-width: 0; color: var(--dim); } .own button { font-size: 12px; padding: 4px 9px; }
   #eqEditor .target { margin-bottom: 8px; font-size: 13px; } .target small { display: block; margin-top: 2px; color: var(--amber); }
   .saved .appline { grid-template-columns: 38px minmax(0, 1fr) 40px 100px 28px; } .saved .forget { display: block; } .saved .vu { display: none; }
@@ -701,6 +702,7 @@ function details(c, k, { out, mic, none, who }) {
       <label class="extra" title="For headphones: sound comes from around you instead of from inside your head"><b>Spatial audio</b><span></span><span><input type="checkbox" class="tg small spat"></span></label>
       <div class="moods">${ROOMS.map(([n, w, d, why]) => `<button data-w="${w}" data-d="${d}" title="${why}">${n}</button>`).join("")}</div>
       <div class="room"><svg class="map" role="img" aria-label="You in the middle, the speakers around you. The sliders below do the same as dragging a speaker."></svg>
+      <div class="line"><button class="walkBtn" aria-pressed="false" title="Footsteps with this channel's preset, effects, volume and device">Hear it walk</button><span class="note walkNote"></span></div>
       <label class="extra"><b class="wideName">Focus to immersive</b><input type="range" class="wide" min="0" max="100" step="5" aria-label="From focused to immersive"><span class="wideOut"></span></label>
       <label class="extra"><b>Close to far</b><input type="range" class="dist" min="0" max="100" step="5" aria-label="From close to far away"><span class="distOut"></span></label></div>
       <label class="extra" title="Louder than 100%. Loud peaks are held back, so it does not crackle."><b>Volume boost</b><input type="range" class="boost" min="0" max="12" step="1" aria-label="Volume boost in dB"><span class="boostOut"></span></label><span class="note spatNote"></span>
@@ -738,6 +740,8 @@ function details(c, k, { out, mic, none, who }) {
     k.spat = q(".spat"); k.wide = q(".wide"); k.boost = q(".boost"); k.wideOut = q(".wideOut"); k.boostOut = q(".boostOut"); k.spatNote = q(".spatNote");
     Object.assign(k, { about: q(".about"), odd: q(".odd"), moods: q(".moods"), room: q(".room"), map: q(".map"), dist: q(".dist"), distOut: q(".distOut"), wideName: q(".wideName") });
     guard(k.spat).onchange = () => put({ spatial: k.spat.checked });
+    k.walkBtn = q(".walkBtn"); k.walkNote = q(".walkNote");
+    k.walkBtn.onclick = () => walking === c.id ? stopWalk() : startWalk(c.id);
     k.also = guard(q(".also select")); k.two = q(".two"); k.twoNote = q(".twoNote");
     k.also.onchange = () => { touching.delete(k.also); put({ second: k.also.value || null }); };
     k.two.innerHTML = [0, 1].map(() => `<div class="out"><b></b><button class="mute"></button>
@@ -794,10 +798,10 @@ const NEAR = 36, FAR = 90; // how far from the head a speaker is drawn, in map u
 function drawRoom(ch, k, w, d) {
   const seven = ch === "game" && S.surround.sinkChannels === 8, r = NEAR + (FAR - NEAR) * d / 100, a = 30 + 50 * w / 100;
   const spots = seven ? [-30, 30, 0, -90, 90, -150, 150] : [-a, a], at = z => [160 + r * Math.sin(z * Math.PI / 180), 100 - r * Math.cos(z * Math.PI / 180)];
-  if (!k.map.firstChild || k.map.childElementCount !== spots.length + 1) {
+  if (!k.map.firstChild || k.map.childElementCount !== spots.length + 2) {
     k.map.innerHTML = `<g class="still">${[NEAR, (NEAR + FAR) / 2, FAR].map(x => `<circle class="ring" cx="160" cy="100" r="${x}"/>`).join("")}<circle class="wash" cx="160" cy="100"/>
       <path class="head" d="M160 80l6 7h-12z"/><ellipse class="head" cx="143" cy="100" rx="4" ry="7"/><ellipse class="head" cx="177" cy="100" rx="4" ry="7"/><circle class="head" cx="160" cy="100" r="16"/></g>`
-      + spots.map(() => `<g class="spk"><circle class="hit" r="18"/><circle class="glow" data-spk="${ch}" r="8"/><circle class="dot" r="8"/></g>`).join("");
+      + spots.map(() => `<g class="spk"><circle class="hit" r="18"/><circle class="glow" data-spk="${ch}" r="8"/><circle class="dot" r="8"/></g>`).join("") + `<circle class="walker" r="6" visibility="hidden"/>`;
     k.map.setAttribute("viewBox", seven ? "0 0 320 200" : "0 0 320 126");
     k.map.classList.toggle("placed", seven);
   }
@@ -807,6 +811,36 @@ function drawRoom(ch, k, w, d) {
   setText(k.wideOut, seven ? w + "%" : wideName(w)); setText(k.distOut, distName(d));
   for (const b of k.moods.children) { const on = !k.room.hidden && +b.dataset.w === w && +b.dataset.d === d; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
 }
+// ---- footsteps that walk around you: the server plays them, the dot follows ----
+let walking = null, walkAt = 0, walkSeen = 0, walkLap = 12, walkAround = false;
+const canWalk = ch => walking === ch && picked === ch && !document.hidden && document.body.className === "mixPage" && !cards[ch].room.hidden;
+async function askWalk() {
+  const ch = walking, r = await api("POST", "/api/v1/walk", { channel: ch });
+  if (!r) return stopWalk();
+  if (walking !== ch) return;
+  walkAt = r.at; walkLap = r.seconds; walkAround = r.around; walkSeen = performance.now();
+  setText(cards[ch].walkNote, walkAround ? "All the way around you." : "This sound is stereo: two speakers, so it can only go from left to right and never behind you.");
+}
+function startWalk(ch) { stopWalk(); walking = ch; setText(cards[ch].walkBtn, "Stop"); cards[ch].walkBtn.setAttribute("aria-pressed", true); askWalk(); setTimeout(() => { if (walking === ch) askWalk(); }, 300); requestAnimationFrame(drawWalk); }
+function stopWalk() {
+  if (!walking) return;
+  const k = cards[walking]; walking = null;
+  setText(k.walkBtn, "Hear it walk"); k.walkBtn.setAttribute("aria-pressed", false); setText(k.walkNote, "");
+  const dot = k.map.querySelector(".walker"); if (dot) dot.setAttribute("visibility", "hidden");
+  fetch("/api/v1/walk", { method: "POST", body: `{"channel": null}`, keepalive: true }).catch(() => null); // also while the page closes
+}
+function drawWalk() {
+  if (!walking) return;
+  if (!canWalk(walking)) return stopWalk();
+  const k = cards[walking], dot = k.map.querySelector(".walker"), at = walkAt + (performance.now() - walkSeen) / 1000 / walkLap;
+  const r = NEAR + (FAR - NEAR) * k.dist.value / 100, side = 30 + 50 * k.wide.value / 100; // where the speakers stand
+  const a = (walkAround ? at * 360 : side * Math.sin(at * 2 * Math.PI)) * Math.PI / 180;
+  if (dot) { dot.setAttribute("cx", (160 + r * Math.sin(a)).toFixed(1)); dot.setAttribute("cy", (100 - r * Math.cos(a)).toFixed(1)); dot.setAttribute("visibility", walkSeen ? "visible" : "hidden"); }
+  requestAnimationFrame(drawWalk);
+}
+setInterval(() => { if (walking && canWalk(walking)) askWalk(); else stopWalk(); }, 1000);
+addEventListener("pagehide", stopWalk);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopWalk(); });
 // What the device is, and what about it can make the sound odd.
 const PLUGS = { headphones: "headphones", speakers: "speakers", hdmi: "HDMI or DisplayPort", digital: "digital output" };
 function aboutDevice(a) { return a ? [a.bus === "usb" ? "USB" : a.bus === "bluetooth" ? "Bluetooth" : "", PLUGS[a.kind] || ""].filter(Boolean).join(" ").replace(/^./, x => x.toUpperCase()) : ""; }

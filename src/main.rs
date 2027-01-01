@@ -40,6 +40,7 @@ mod server;
 mod shortcuts;
 mod sonar_db;
 mod tray;
+mod walk;
 mod watchdog;
 
 use std::collections::HashMap;

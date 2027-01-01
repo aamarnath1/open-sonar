@@ -791,6 +791,17 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             let _ = tx.send(Cmd::Wake);
             Ok(Reply::Json(state_json(state)))
         }
+        (Method::Post, ["api", "v1", "walk"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            let ch = text_or_null(change.get("channel").ok_or_else(|| bad("expected {\"channel\": \"game\"|\"chat\"|\"media\"|\"aux\"|null}"))?)?;
+            if ch.is_some_and(|ch| !OUTPUT_CHANNELS.contains(&ch)) {
+                return Err(bad("channel must be game, chat, media or aux"));
+            }
+            if crate::walk::request(ch) {
+                let _ = tx.send(Cmd::Wake);
+            }
+            Ok(Reply::Json(json!({ "at": crate::walk::at(), "seconds": crate::walk::LAP, "around": crate::lock(state).snapshot.walk_around })))
+        }
         (Method::Put, ["api", "v1", "trials", id]) => {
             let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
             let result = change.get("result").and_then(Value::as_str).unwrap_or("");
@@ -1498,6 +1509,18 @@ mod tests {
         for (ch, body) in [("media", r#"{"second": "nope"}"#), ("media", r#"{"second": "{0.0.1.00000000}.{in}"}"#), ("media", r#"{"outs": 3}"#), ("mic", r#"{"second": null}"#), ("master", r#"{"outs": []}"#)] {
             assert_eq!(put(ch, body).0, 400, "{ch} {body}");
         }
+    }
+
+    #[test]
+    fn the_walking_sound_is_checked() {
+        let _one = crate::walk::tests::alone();
+        let s = state();
+        let post = |body: &str| call(&s, Method::Post, "/api/v1/walk", body);
+        for body in ["{}", r#"{"channel": "mic"}"#, r#"{"channel": 3}"#, "x"] {
+            assert_eq!(post(body).0, 400, "{body}");
+        }
+        let (code, v) = post(r#"{"channel": null}"#);
+        assert_eq!((code, keys(&v)), (200, set(&["at", "seconds", "around"])));
     }
 
     #[test]

@@ -817,11 +817,160 @@ mod tests {
         }
     }
 
+    /// What this process plays, captured for a while: level of the left and right side at `hz`.
+    fn listen(ms: u64, hz: &[f32]) -> Vec<[f32; 2]> {
+        let (client, capture) = crate::loopback::open(std::process::id()).unwrap();
+        let mut all: Vec<f32> = Vec::new();
+        unsafe {
+            client.Start().unwrap();
+            let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+            while std::time::Instant::now() < end {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                while capture.GetNextPacketSize().unwrap() > 0 {
+                    let mut data = std::ptr::null_mut();
+                    let (mut n, mut flags) = (0u32, 0u32);
+                    capture.GetBuffer(&mut data, &mut n, &mut flags, None, None).unwrap();
+                    all.extend_from_slice(std::slice::from_raw_parts(data as *const f32, n as usize * 2));
+                    capture.ReleaseBuffer(n).unwrap();
+                }
+            }
+            client.Stop().unwrap();
+        }
+        let level = |hz: f32, side: usize| {
+            // In pieces of 10 ms: the drift correction moves the pitch a little, which would add up over a second.
+            let pieces = all.chunks_exact(960).map(|piece| {
+                let (mut re, mut im) = (0f64, 0f64);
+                for (i, x) in piece.iter().skip(side).step_by(2).enumerate() {
+                    let w = std::f64::consts::TAU * hz as f64 * i as f64 / RATE as f64;
+                    (re, im) = (re + *x as f64 * w.cos(), im + *x as f64 * w.sin());
+                }
+                (re * re + im * im).sqrt() / 240.0
+            }).collect::<Vec<_>>();
+            (pieces.iter().sum::<f64>() / pieces.len().max(1) as f64) as f32
+        };
+        hz.iter().map(|h| if *h == 0.0 { [0, 1].map(|s| (all.iter().skip(s).step_by(2).map(|x| x * x).sum::<f32>() / (all.len() / 2).max(1) as f32).sqrt()) } else { [level(*h, 0), level(*h, 1)] }).collect()
+    }
+
+    /// The silent device: nobody hears what these tests play there.
+    fn sink() -> String {
+        let _ = unsafe { super::CoInitializeEx(None, super::COINIT_MULTITHREADED) };
+        let e = crate::audio::enumerator().unwrap();
+        crate::audio::devices(&e, super::eRender).unwrap().into_iter().find(|d| d.name.contains(crate::engine::SINK_NAME)).unwrap().id
+    }
+
+    /// Not a test: what `two_apps_are_two_curves` starts as an app. TONE="side,hz,..." plays tones; CHILD starts one more.
+    #[test]
+    #[ignore]
+    fn play_tones() {
+        let Ok(spec) = std::env::var("TONE") else { return };
+        let v: Vec<f32> = spec.split(',').map(|x| x.parse().unwrap()).collect();
+        let _child = std::env::var("CHILD").ok().map(|c| std::process::Command::new(std::env::current_exe().unwrap()).args(["--ignored", "play_tones"]).env("TONE", c).env_remove("CHILD").stdout(std::process::Stdio::null()).spawn().unwrap());
+        let mut frame = 0u64;
+        let tones = Source::Made(Box::new(move |out| {
+            for i in 0..480 {
+                let x = v[1..].iter().map(|hz| 0.05 * (std::f64::consts::TAU * *hz as f64 * (frame + i) as f64 / RATE as f64).sin() as f32).sum::<f32>();
+                out.extend(if v[0] == 0.0 { [x, 0.0] } else { [0.0, x] });
+            }
+            frame += 480;
+            true
+        }));
+        let _pipe = Pipe::start_with(tones, Some(sink()), crate::profiles::flat(), String::new(), Options::default());
+        std::thread::sleep(std::time::Duration::from_secs(12));
+    }
+
+    use super::{Options, Pipe, Source};
+    use crate::dsp::{Band, Eq, Filter};
+
+    /// Two programs play 200 and 4000 Hz, one left and one right, each through a pipe with a curve of its own. The
+    /// second is started by the first, as a game by its launcher.
+    #[test]
+    #[ignore]
+    fn two_apps_are_two_curves() {
+        let sink = sink();
+        let exe = std::env::current_exe().unwrap();
+        let quoted = format!("start /b \"\" \"{}\" --ignored play_tones", exe.display());
+        use std::os::windows::process::CommandExt;
+        // Through cmd, which ends at once: so they are not this process's own children.
+        std::process::Command::new("cmd").raw_arg(format!("/c {quoted}")).env("TONE", "0,200,4000").env("CHILD", "1,200,4000").stdout(std::process::Stdio::null()).spawn().unwrap().wait().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        let name = exe.file_name().unwrap().to_string_lossy().to_string();
+        let parents = crate::audio::parents();
+        let pids: Vec<u32> = crate::audio::process_pids(&name).into_iter().filter(|p| *p != std::process::id()).collect();
+        let game = *pids.iter().find(|p| pids.contains(&parents[*p])).expect("the one that was started by the other");
+        let eq = |low: f32, high: f32| Eq::new(&[Band { enabled: true, filter: Filter::LowShelf, frequency: 900.0, gain: low, q: 0.7071 }, Band { enabled: true, filter: Filter::HighShelf, frequency: 900.0, gain: high, q: 0.7071 }], 0.0, RATE as f32, 2);
+        let pipe = |pid: u32, eq: Eq| Pipe::start_with(Source::Process(pid), Some(sink.clone()), eq, String::new(), Options::default());
+        let wait = || std::thread::sleep(std::time::Duration::from_millis(400));
+        let db = |x: f32| 20.0 * (x / 0.05).max(1e-5).log10();
+        // What a curve does to a tone by itself.
+        let alone = |mut eq: Eq, hz: f32| {
+            let mut x: Vec<f32> = (0..48_000).flat_map(|i| [0.05 * (std::f32::consts::TAU * hz * i as f32 / RATE as f32).sin(); 2]).collect();
+            eq.process(&mut x);
+            db(x[48_000..].iter().fold(0f32, |p, v| p.max(v.abs())))
+        };
+        let launcher = parents[&game];
+        let both = pipe(launcher, eq(0.0, 0.0));
+        wait();
+        let tree = listen(1000, &[200.0, 4000.0]);
+        drop(both);
+        let mut p = pipe(game, eq(-9.0, 6.0));
+        wait();
+        let one = listen(1000, &[200.0, 4000.0]);
+        p.set_eq(eq(3.0, -12.0), "b".into());
+        wait();
+        let other = listen(1000, &[200.0, 4000.0]);
+        let show = |v: &[[f32; 2]]| v.iter().map(|s| s.map(|x| (db(x) * 10.0).round() / 10.0)).collect::<Vec<_>>();
+        println!("200 Hz and 4 kHz, [left = launcher, right = game], dB:\n launcher's capture {:?}\n game, curve 1 {:?}\n game, curve 2 {:?}", show(&tree), show(&one), show(&other));
+        assert!(tree.iter().flatten().all(|x| db(*x).abs() < 1.0), "a launcher's capture has the game in it");
+        for (heard, (low, high)) in [(&one, (-9.0, 6.0)), (&other, (3.0, -12.0))] {
+            for (i, hz) in [200.0, 4000.0].into_iter().enumerate() {
+                let want = alone(eq(low, high), hz);
+                assert!((db(heard[i][1]) - want).abs() < 1.0, "{hz} Hz: {} instead of {want}", db(heard[i][1]));
+                assert!(db(heard[i][0]) < -50.0, "nothing of the launcher");
+            }
+        }
+    }
+
+    /// The steps as they really leave this process: where the dot is, and with the volume of the moment.
+    #[test]
+    #[ignore]
+    fn the_steps_are_heard_where_the_dot_is() {
+        let _one = crate::walk::tests::alone();
+        let sink = sink();
+        crate::walk::request(Some("game"));
+        let p = Pipe::start_with(Source::Made(crate::walk::steps(false)), Some(sink), crate::profiles::flat(), String::new(), Options::default());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let mut worst = 0f32;
+        for _ in 0..11 {
+            let from = crate::walk::at();
+            let [l, r] = listen(1100, &[0.0])[0];
+            crate::walk::request(Some("game"));
+            let heard = (r.atan2(l) / std::f32::consts::FRAC_PI_4) - 1.0; // -1 left, 1 right
+            let dot = crate::walk::side(from + 0.55 / crate::walk::LAP);
+            worst = worst.max((heard - dot).abs());
+            println!("dot {dot:>5.2}, heard {heard:>5.2}");
+        }
+        assert!(worst < 0.25, "{worst}");
+        let loud = listen(1100, &[0.0])[0];
+        crate::walk::request(Some("game"));
+        p.set_volume(0.25);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let quiet = listen(1100, &[0.0])[0];
+        crate::walk::request(Some("game"));
+        p.set_volume(0.0);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        let muted = listen(600, &[0.0])[0];
+        let all = |x: [f32; 2]| (x[0] * x[0] + x[1] * x[1]).sqrt();
+        println!("volume 100, 25, 0: {} {} {}", all(loud), all(quiet), all(muted));
+        assert!((all(quiet) / all(loud) - 0.25).abs() < 0.04 && all(muted) < 1e-5);
+        std::thread::sleep(std::time::Duration::from_millis(2600));
+        assert!(!p.alive(), "nobody asks any more: over");
+    }
+
     /// Real devices, a hum far below hearing. OPEN_SONAR_TWO="name,name" says which two.
     #[test]
     #[ignore]
     fn one_device_going_away_does_not_interrupt_the_other() {
-        use super::{Options, Out, Pipe, Source};
+        use super::Out;
         let _ = unsafe { super::CoInitializeEx(None, super::COINIT_MULTITHREADED) };
         let two = std::env::var("OPEN_SONAR_TWO").unwrap();
         let e = crate::audio::enumerator().unwrap();

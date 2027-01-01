@@ -64,6 +64,8 @@ an icon and a name for each of your devices.
 - **Spatial audio** is for headphones: sound comes from around you instead of from inside your head. Pick a place (Close
   up, Natural, Immersive, Cinema, Concert), or drag a speaker on the map: around you is focused to immersive, away
   from you is close to far. The sliders do the same.
+  **Hear it walk** plays footsteps with the channel's real settings, and a dot on the map shows where they are. Move the
+  sliders meanwhile. Without 7.1 the sound is stereo, so they go from left to right only. They stop when you leave the page.
   Only real 7.1 (below) can put sounds behind you. Does the game have 3D sound of its own (HRTF, as in CS2 and Valorant)?
   Use that and leave Spatial audio off: two at once blur where sounds come from.
 - **Smart volume** (Edit EQ) turns quiet parts up and loud parts down over a few seconds. Low, medium and high is how loud

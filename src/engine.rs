@@ -92,6 +92,9 @@ pub struct Snapshot {
     pub mic_status: String,
     /// Channels of the silent device's format, when surround is on (8 = set to 7.1).
     pub sink_channels: Option<u16>,
+    /// The walking test sound goes all the way around (7.1), not only from left to right.
+    #[serde(skip)]
+    pub walk_around: bool,
     /// Pipes running virtual 7.1 right now.
     pub surround_apps: usize,
 }
@@ -129,6 +132,8 @@ struct Engine {
     pipes: HashMap<u32, crate::pipe::Pipe>,
     /// The processed-mic pipe (real mic -> mic profile -> CABLE Input), while something listens.
     mic_pipe: Option<crate::pipe::Pipe>,
+    /// The walking test sound, and the channel it walks on.
+    walk: Option<(String, crate::pipe::Pipe)>,
     /// exe -> whether Windows' app volume reaches its sound (see `Reach`).
     reach: HashMap<String, Reach>,
     /// exe -> an app that plays on two devices at once (see `Apart`).
@@ -257,7 +262,7 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
     let events: IMMNotificationClient = DeviceEvents(tx.clone()).into();
     let _ = unsafe { e.RegisterEndpointNotificationCallback(&events) };
     let policy = Policy::new().ok();
-    let mut eng = Engine { state, master: None, audio: audio::Cache::new(e.clone(), tx.clone()), tx, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, reach: HashMap::new(), apart: HashMap::new(), parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, listening_closely: false, first_pass: true, monitor_level: Default::default() };
+    let mut eng = Engine { state, master: None, audio: audio::Cache::new(e.clone(), tx.clone()), tx, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, walk: None, reach: HashMap::new(), apart: HashMap::new(), parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, listening_closely: false, first_pass: true, monitor_level: Default::default() };
     match crate::policy::Defaults::new() {
         Ok(d) => eng.defaults = Some(d),
         Err(e) => log!("engine: PolicyConfig (Windows default devices) unavailable: {e}"),
@@ -583,15 +588,8 @@ impl Engine {
             // Changes when the channel, its profile or the profile's settings change.
             let c = ch.as_ref().and_then(|(c, _)| cfg.channels.get(c)).cloned().unwrap_or_default();
             let profile = ch.as_ref().and_then(|(ch, exe)| own_eqs.get(exe).or_else(|| profiles.get(ch)));
-            let key = ch.as_ref().map(|_| {
-                let p = profile.map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
-                format!("{p}|{}|{}|{}|{}|{}", c.boost, if c.in_space() { c.width as i32 } else { -1 }, c.distance, c.balance, c.mono)
-            }).unwrap_or_default();
-            let eq = || {
-                let eq = profile.map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost).with_sides(c.mono, c.balance);
-                // 7.1 is mixed for headphones already: it only gets the room.
-                if c.in_space() { eq.with_spatial(c.width as f32 / 100.0, c.distance as f32 / 100.0, surround(&ch), crate::loopback::RATE as f32) } else { eq }
-            };
+            let key = ch.as_ref().map(|_| sound_key(&c, profile)).unwrap_or_default();
+            let eq = || sound(&c, profile, surround(&ch));
             let outs = outs(&ch);
             if let (Some(p), Some(outs)) = (self.pipes.get(&pid), &outs) {
                 p.play_on(outs.clone());
@@ -627,6 +625,36 @@ impl Engine {
             self.listening_closely |= matches!(next, Reach::Unsure(..)) && heard > 1e-3;
             pipe.set_volume(if next == Reach::No { wanted_volume.get(pid).copied().unwrap_or(1.0) } else { 1.0 });
         }
+
+        // The walking test sound takes the same way as an app of its channel.
+        let walk = crate::walk::channel().filter(|ch| OUTPUT_CHANNELS.contains(&ch.as_str()));
+        if let Some(name) = walk {
+            let c = &cfg.channels[&name];
+            let on = eq_on("", &name, c);
+            let ch = on.then(|| (name.clone(), String::new()));
+            let dev = c.device.clone().filter(|d| out_names.contains_key(d)).or_else(|| self.audio.default_id(eRender, eConsole).filter(|d| Some(d) != sink.as_ref()));
+            let (outs, around) = (outs(&ch), surround(&ch));
+            let volume = if c.muted || cfg.master.muted { 0.0 } else { chatmix(&name, c, headset.as_ref(), &out_names) * c.volume * if outs.is_some() { 1.0 } else { master(dev.as_ref()) } };
+            let profile = profiles.get(&name).filter(|_| on);
+            let key = if on { sound_key(c, profile) } else { String::new() };
+            let eq = || if on { sound(c, profile, around) } else { crate::profiles::flat() };
+            let fits = |p: &crate::pipe::Pipe| p.alive() && p.surround == around && p.several() == outs.is_some() && (p.several() || p.device == dev);
+            if !self.walk.as_ref().is_some_and(|(ch, p)| *ch == name && fits(p)) {
+                self.walk = None;
+                let opts = crate::pipe::Options { surround: around, outs: outs.clone(), ..Default::default() };
+                self.walk = Some((name, crate::pipe::Pipe::start_with(crate::pipe::Source::Made(crate::walk::steps(around)), dev.clone(), eq(), key.clone(), opts)));
+            }
+            if let Some((_, p)) = &mut self.walk {
+                p.set_volume(volume);
+                if p.key != key {
+                    p.set_eq(eq(), key);
+                }
+                p.play_on(outs.unwrap_or_default());
+            }
+        } else {
+            self.walk = None;
+        }
+        let walk_around = self.walk.as_ref().is_some_and(|(_, p)| p.surround);
 
         // The mic pipe runs while one of our apps records from CABLE Output (with the mic profile
         // when mic processing is on, flat otherwise, so an app left there still hears the mic).
@@ -747,6 +775,7 @@ impl Engine {
             mic_fx: mic_fx && self.mic_pipe.is_some(),
             mic_status: mic_status.to_string(),
             sink_channels,
+            walk_around,
             surround_apps: self.pipes.values().filter(|p| p.surround).count(),
             mic_fx_available: cable_in.is_some() && cable_out.is_some(),
             default_output: self.audio.default_id(eRender, eConsole),
@@ -881,6 +910,7 @@ impl Engine {
         }
         self.pipes.clear();
         self.mic_pipe = None;
+        self.walk = None;
         crate::config::flush(&self.state);
     }
 
@@ -1053,6 +1083,18 @@ fn channel_for<'a>(cfg: &'a Config, exe: &str) -> Option<(&'a String, bool)> {
 /// channel plays straight to a real device (on Sonar's devices Sonar does its own EQ).
 fn eq_route(eq: bool, sink: bool, profile: bool, c: &Channel, names: &HashMap<String, String>) -> bool {
     eq && sink && profile && c.device.as_ref().and_then(|d| names.get(d)).is_some_and(|n| !n.starts_with("SteelSeries Sonar"))
+}
+
+/// Everything that makes up the sound of a channel or an app, to see when it changed.
+fn sound_key(c: &Channel, profile: Option<&crate::profiles::Profile>) -> String {
+    let p = profile.map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
+    format!("{p}|{}|{}|{}|{}|{}", c.boost, if c.in_space() { c.width as i32 } else { -1 }, c.distance, c.balance, c.mono)
+}
+
+/// That sound, ready to run. `placed`: 7.1 that is mixed for headphones already, so it only gets the room.
+fn sound(c: &Channel, profile: Option<&crate::profiles::Profile>, placed: bool) -> crate::dsp::Eq {
+    let eq = profile.map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost).with_sides(c.mono, c.balance);
+    if c.in_space() { eq.with_spatial(c.width as f32 / 100.0, c.distance as f32 / 100.0, placed, crate::loopback::RATE as f32) } else { eq }
 }
 
 /// Selected profile for each output channel whose EQ would do something.

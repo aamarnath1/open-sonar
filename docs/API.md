@@ -176,6 +176,13 @@ on. While one of the two is missing the other goes on without a break, and `acti
 Mic mute = `PUT /api/v1/channels/mic {"muted": true}`. This mutes the Windows mic device. The
 headset's own mute button is reported as `headset.micMuted`; the button can't be set from the PC.
 
+### `POST /api/v1/walk` (added 2026-12-31)
+
+`{"channel": "game" | "chat" | "media" | "aux" | null}`: footsteps that walk around you, with that channel's preset, effects,
+volume, mute and device. Ask again every second: without that they stop after 2.5 s; `null` stops them at once. Replies with
+`{"at": 0-1, "seconds": 12, "around": bool}`: how far into a lap what is heard now is. `around`: clockwise from the front
+at `at` x 360 degrees (7.1); else stereo, between the left and the right speaker at sin(`at` x 2 pi).
+
 ### `PUT /api/v1/channels/{id}/device-profile` (stable, added 2026-12-21)
 
 Body: `{"device": "<device id>" | null, "profile": "<profile id>" | null}`. Remembers (or with
