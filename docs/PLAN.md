@@ -18,7 +18,7 @@ These are guesses today. Each is measured before anything is built on it, and th
 | M3 | Moving lights cost clearly more battery than still ones | Battery level over equal times, still and moving, on the receiver | What L1 does without the cable. **No decision before this** |
 | M4 | Two devices stay together by resampling up to 0.5% | Headset and TV for 2 hours: gaps, queue length, one unplugged midway. **So far (2026-12-31), without headset and TV:** see below | Whether S7 can go ahead as planned: **yes** |
 | M5 | A Gen 2 headset keeps three separate equalizers | Read only, twice, GG closed. **Measured 2026-12-31 on a 22a1: right.** Three of ten bands each, both readings the same | H1 can go on. The old Onboard EQ had the wrong format and is no longer sent there |
-| M6 | Rapid trigger works on the Apex Pro TKL Wireless Gen 3 | Count presses while easing a held key | G1 |
+| M6 | Rapid trigger works on the Apex Pro TKL Wireless Gen 3 | Count presses while easing a held key. **Tried 2027-01-01, says nothing:** with the keys reacting at 2.0 mm, the rounds without it had 8 to 12 extra presses too. The test now makes them react at 0.5 mm | G1 |
 
 **M1, measured 2026-12-31** with F13 (pressed by the test) and F14 (sent instead), 200 presses per row, in a program with
 a hook and a Raw Input listener like the one in `keys.rs`. The "game" is another process that logs Raw Input.
@@ -114,8 +114,8 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 **Does:** a key resets as soon as you ease up by a set distance, not at a fixed point.
 
 **Accept when** (cable and receiver)
-- [ ] W at 0.3 mm gives about 10 extra presses when bottomed out and eased 10 times; E without it gives none.
-- [ ] At 2.0 mm the same movement gives none.
+- [ ] With both keys reacting at 0.5 mm: W at 0.3 mm gives about 10 extra presses when bottomed out and eased up halfway 10 times; E without it gives none.
+- [ ] At 3.5 mm the same movement gives none.
 - [ ] Off gives none again. It survives sleep and unplugging. A profile without it turns it off.
 
 **Needs you:** five minutes at the keyboard. The old distances cannot be read back from the keyboard, so note GG's value first if you care about it.

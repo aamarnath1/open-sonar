@@ -920,6 +920,12 @@ impl TestKeyboard {
         rapid_frames(self.board, set).iter().try_for_each(|f| send(self.board, &self.hid, f, true))
     }
 
+    /// Actuation points (tenths of a mm), 1.8 mm for all others.
+    pub fn actuation(&self, set: &BTreeMap<u8, u8>) -> Result<(), String> {
+        let frame = actuation_frame(self.board, set).ok_or("no actuation table for this keyboard")?;
+        send(self.board, &self.hid, &frame, true)
+    }
+
     /// The colors of a profile again, as `watch` sends them: bright, because the keyboard dims them itself.
     pub fn colors(&self, light: Option<&Light>) -> Result<(), String> {
         let light = light.map(|l| Light { brightness: 100, ..l.clone() });

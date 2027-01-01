@@ -31,6 +31,17 @@ pub const NAME: &str = "Arctis Nova 7";
 /// Saves the headset's current settings in its flash memory.
 pub const SAVE: u8 = 0x09;
 
+/// How long the headset has to be on before it is told to save. Sent the moment it came on, the save got lost:
+/// the headset can drop its link again about 3 s after starting.
+const SETTLED: Duration = Duration::from_secs(10);
+
+/// Take a save out of `writes` and keep it in `save` until the headset was on for long enough. True = save now.
+fn save_now(save: &mut bool, writes: &mut Vec<Vec<u8>>, on_for: Option<Duration>) -> bool {
+    *save |= writes.iter().any(|w| w[0] == SAVE);
+    writes.retain(|w| w[0] != SAVE);
+    on_for.is_some_and(|t| t >= SETTLED) && std::mem::take(save)
+}
+
 /// Has the Bluetooth settings (0xB2, 0xB3). All but 0x22A4, which GG lists as the headset's own USB
 /// side: that takes no settings.
 fn has_bluetooth(pid: u16) -> bool {
@@ -79,7 +90,8 @@ fn watch(state: State, tx: Sender<Cmd>) {
             let mut settings = Settings::default();
             let mut writable = false;
             let mut polls = 0u32;
-            let mut was_on = false;
+            let mut on_since: Option<Instant> = None;
+            let mut save = false; // asked for, and not sent yet
             let mut heard: HashMap<u8, Vec<u8>> = HashMap::new();
             let mut battery_warned = false;
             let mut unread = false; // something was set and not read back yet
@@ -87,23 +99,23 @@ fn watch(state: State, tx: Sender<Cmd>) {
                 // Writes from the API, plus the stored settings again whenever the headset comes on
                 // (it may have lost them, or GG may have set others).
                 let mut writes = std::mem::take(&mut *crate::lock(&WRITES));
-                if s.connected && !was_on {
+                let came_on = s.connected && on_since.is_none();
+                on_since = on_since.or(Some(Instant::now())).filter(|_| s.connected);
+                let save_now = save_now(&mut save, &mut writes, on_since.map(|t| t.elapsed()));
+                if came_on || save_now {
                     if gg_running() {
                         writes.clear();
+                        save = false;
                     } else {
                         let stored = crate::lock(&state).config.headset.payloads();
                         writes.splice(0..0, stored);
+                        writes.extend(save_now.then(|| vec![SAVE]));
                     }
                 }
-                was_on = s.connected;
                 unread |= !writes.is_empty();
                 writes.retain(|w| has_bluetooth(h.pid) || !matches!(w[0], 0xb2 | 0xb3));
                 // To a Gen 2 the same command means something else: the first gain would be a memory's number.
                 writes.retain(|w| !crate::headset_eq::gen2(h.pid) || w[0] != 0x33);
-                // Changed while the headset is off: save once it is on and has the stored settings.
-                if !s.connected && writes.iter().any(|w| w[0] == SAVE) {
-                    queue_writes(vec![vec![SAVE]]);
-                }
                 if s.connected && !writes.is_empty() {
                     let failed = writes.iter().filter(|w| h.write(w).is_err()).count();
                     log!("headset: wrote {writes:02x?}{}", if failed > 0 { format!(", {failed} failed") } else { String::new() });
@@ -340,6 +352,18 @@ mod tests {
     fn bluetooth_settings_per_model() {
         assert!(has_bluetooth(0x22a1) && has_bluetooth(0x2202));
         assert!(!has_bluetooth(0x22a4));
+    }
+
+    #[test]
+    fn saves_once_the_headset_has_settled() {
+        let (mut save, mut writes) = (false, vec![vec![0xb2, 0], vec![SAVE]]);
+        assert!(!save_now(&mut save, &mut writes, None), "off");
+        assert_eq!((save, &writes), (true, &vec![vec![0xb2, 0]]), "kept for later, the value is not held back");
+        assert!(!save_now(&mut save, &mut vec![], Some(Duration::from_secs(3))), "just came on");
+        assert!(!save_now(&mut save, &mut vec![], None), "and dropped its link");
+        assert!(save_now(&mut save, &mut vec![], Some(SETTLED)));
+        assert!(!save_now(&mut save, &mut vec![], Some(SETTLED)), "once: it wears the flash memory");
+        assert!(save_now(&mut save, &mut vec![vec![SAVE]], Some(SETTLED)), "at once when it has been on");
     }
 
     #[test]

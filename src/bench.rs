@@ -276,18 +276,24 @@ const E: (u16, u8) = (0x12, 0x08);
 const ENTER: u16 = 0x1c;
 
 fn rapid() -> Done {
-    let _app = begin("KEYBOARD, RAPID TRIGGER. Turns it on for W only, counts how often Windows sees W and E go down, and turns it off\nagain (or back to what your keyboard profile says). Counts only W, E and Enter; nothing is saved.\nThe distances the keyboard has stored now cannot be read: if you set some in GG and care about them, note them first.")?;
-    println!("\nThe movement is the same each time: press the key all the way down and KEEP it down. Ease it up a little,");
-    println!("about a quarter of the way, and press it to the bottom again, 10 times. Let go, then press Enter.");
+    let _app = begin("KEYBOARD, RAPID TRIGGER. Turns it on for W only, counts how often Windows sees W and E go down, and turns it off\nagain (or back to what your keyboard profile says). Meanwhile W and E react at 0.5 mm, so that without rapid trigger\nthey only come up near the top. Counts only W, E and Enter; nothing is saved.\nThe distances the keyboard has stored now cannot be read: if you set some in GG and care about them, note them first.")?;
+    println!("\nThe movement is the same each time: press the key all the way down and KEEP your finger on it. Let it come up");
+    println!("about HALFWAY, never to the top, and press it to the bottom again, 10 times. Let go, then press Enter.");
     on_both_links(|k| {
-        let own = profile(k).rapid.unwrap_or_default();
-        let done = rapid_rounds(k);
-        done.and(put_back("Rapid trigger", k, |k| k.rapid(&own)))
+        let own = profile(k);
+        let (rapid, Some(actuation)) = (own.rapid.unwrap_or_default(), own.actuation) else {
+            return Err("this needs actuation points set in open-sonar (My gear, your keyboard), to put them back afterwards".into());
+        };
+        let mut shallow = actuation.clone();
+        shallow.extend([(W.1, 5), (E.1, 5)]);
+        let done = k.actuation(&shallow).and_then(|()| rapid_rounds(k));
+        let back = put_back("Rapid trigger", k, |k| k.rapid(&rapid));
+        done.and(put_back("Actuation", k, |k| k.actuation(&actuation))).and(back)
     })
 }
 
 fn rapid_rounds(k: &TestKeyboard) -> Done {
-    let rounds = [("W at 0.3 mm", "W", W, Some(3), true), ("E, without rapid trigger", "E", E, Some(3), false), ("W at 2.0 mm", "W", W, Some(20), false), ("W with rapid trigger off", "W", W, None, false)];
+    let rounds = [("W at 0.3 mm", "W", W, Some(3), true), ("E, without rapid trigger", "E", E, Some(3), false), ("W at 3.5 mm", "W", W, Some(35), false), ("W with rapid trigger off", "W", W, None, false)];
     let mut good = 0;
     for (title, name, key, w, many) in rounds {
         k.rapid(&w.map(|mm| (W.1, mm)).into_iter().collect::<BTreeMap<_, _>>())?;
@@ -298,7 +304,7 @@ fn rapid_rounds(k: &TestKeyboard) -> Done {
         good += ok as u32;
         println!("RESULT M6 {}, {title}: {downs} down, {ups} up, so {extra} extra. Expected {}: {}", link(k.radio()), if many { "about 10" } else { "0" }, if ok { "OK" } else { "NOT AS EXPECTED" });
     }
-    println!("\nRESULT M6 {}: {good} of 4 as expected.{}", link(k.radio()), if good < 4 { " If a round without rapid trigger has extra presses, the key came up too far: try again with a smaller movement." } else { "" });
+    println!("\nRESULT M6 {}: {good} of 4 as expected.{}", link(k.radio()), if good < 4 { " If a round without rapid trigger has extra presses, the key came up to the top: try again and stop halfway." } else { "" });
     Ok(())
 }
 

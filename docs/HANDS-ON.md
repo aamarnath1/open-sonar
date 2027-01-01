@@ -30,18 +30,19 @@ Afterwards, copy the lines that begin with `RESULT` or `STOPPED`.
 .\open-sonar-cli.exe test rapid
 ```
 
-Four rounds, always the same movement: press the key all the way down and **keep it down**. Ease it up a little, about
-a quarter of the way, press it down again, 10 times. Let go, press Enter.
+Four rounds, always the same movement: press the key all the way down and **keep your finger on it**. Let it come up
+about **halfway**, never to the top, press it down again, 10 times. Let go, press Enter. During the test W and E react at
+0.5 mm, so without rapid trigger they only come up near the top. The test needs actuation points set in open-sonar.
 
 | Round | Key | Expected extra presses |
 | --- | --- | --- |
 | 1 | W, rapid trigger at 0.3 mm | about 10 |
 | 2 | E, without it | 0 |
-| 3 | W at 2.0 mm | 0 |
+| 3 | W at 3.5 mm | 0 |
 | 4 | W, turned off again | 0 |
 
 Then it asks for the other link: pull the cable out, press a key, press Enter, and do the four rounds again.
-If round 2 or 4 shows extra presses, the key came up too far. Run it again with a smaller movement.
+If round 2 or 4 shows extra presses, the key came up to the top. Run it again and stop halfway.
 
 ## 3. Lights (2 minutes)
 
