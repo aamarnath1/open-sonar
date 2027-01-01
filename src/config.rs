@@ -994,6 +994,12 @@ pub mod tests {
     pub fn sandbox() {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
+            // What earlier runs left: an hour old, so not of one that is still going.
+            for old in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("open-sonar-test-")) {
+                if old.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 3600)) {
+                    let _ = std::fs::remove_dir_all(old.path());
+                }
+            }
             let d = std::env::temp_dir().join(format!("open-sonar-test-{}", std::process::id()));
             // SAFETY: set once, before the tests that read them use them.
             unsafe {
