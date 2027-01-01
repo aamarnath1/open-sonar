@@ -313,9 +313,18 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             let exe = exe.to_lowercase();
             {
                 let mut st = crate::lock(&state);
+                let own = change.get("profile").map(text_or_null).transpose()?;
+                if let Some(Some(id)) = own {
+                    let ch = change.get("channel").map_or_else(|| st.config.rules.get(&exe).map(String::as_str), Value::as_str);
+                    if !st.profiles.iter().any(|p| Some(p.channel.as_str()) == ch && p.id == id) {
+                        return Err((404, "no such profile on this app's channel".into()));
+                    }
+                }
                 match change.get("channel").map(text_or_null).transpose()? {
                     Some(Some(ch)) if OUTPUT_CHANNELS.contains(&ch) => {
-                        st.config.rules.insert(exe.clone(), ch.to_string());
+                        if st.config.rules.insert(exe.clone(), ch.to_string()).is_some_and(|old| old != ch) {
+                            st.config.app_profile.remove(&exe); // profiles belong to a channel
+                        }
                         st.config.plays_apart.remove(&exe);
                         st.config.auto_rules.get_or_insert_default().remove(&exe);
                         st.config.unrouted.remove(&exe);
@@ -323,6 +332,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                     Some(Some(_)) => return Err(bad("channel must be game, chat, media or aux")),
                     Some(None) => {
                         st.config.rules.remove(&exe);
+                        st.config.app_profile.remove(&exe);
                         st.config.unrouted.insert(exe.clone());
                     }
                     None => {}
@@ -332,8 +342,13 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                     if v >= 1.0 {
                         st.config.app_volume.remove(&exe);
                     } else {
-                        st.config.app_volume.insert(exe, v);
+                        st.config.app_volume.insert(exe.clone(), v);
                     }
+                }
+                match own {
+                    Some(Some(id)) => drop(st.config.app_profile.insert(exe, id.to_string())),
+                    Some(None) => drop(st.config.app_profile.remove(&exe)),
+                    None => {}
                 }
                 st.config.save();
             }
@@ -347,6 +362,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                 st.config.rules.remove(&exe);
                 st.config.auto_rules.get_or_insert_default().remove(&exe);
                 st.config.app_volume.remove(&exe);
+                st.config.app_profile.remove(&exe);
                 st.config.unrouted.remove(&exe);
                 st.config.save();
             }
@@ -435,6 +451,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             if let Some(m) = st.config.device_profiles.get_mut(*ch) {
                 m.retain(|_, p| p != id);
             }
+            st.config.app_profile.retain(|_, p| p != id);
             st.config.save();
             crate::profiles::save(&st.profiles);
             drop(st);
@@ -797,6 +814,21 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             let _ = tx.send(Cmd::Wake);
             Ok(Reply::Json(state_json(state)))
         }
+        (Method::Put, ["api", "v1", "night"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            {
+                let mut st = crate::lock(state);
+                if let Some(v) = change.get("enabled").and_then(Value::as_bool) {
+                    st.config.night.enabled = v;
+                }
+                if let Some(v) = change.get("strength").and_then(Value::as_u64) {
+                    st.config.night.strength = v.min(100) as u8;
+                }
+                st.config.save();
+            }
+            let _ = tx.send(Cmd::Wake);
+            Ok(Reply::Json(state_json(state)))
+        }
         (Method::Put, ["api", "v1", "monitor"]) => {
             let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
             {
@@ -824,6 +856,17 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             }
             let _ = tx.send(Cmd::Wake);
             Ok(Reply::Json(state_json(state)))
+        }
+        (Method::Post, ["api", "v1", "walk"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            let ch = text_or_null(change.get("channel").ok_or_else(|| bad("expected {\"channel\": \"game\"|\"chat\"|\"media\"|\"aux\"|null}"))?)?;
+            if ch.is_some_and(|ch| !OUTPUT_CHANNELS.contains(&ch)) {
+                return Err(bad("channel must be game, chat, media or aux"));
+            }
+            if crate::walk::request(ch) {
+                let _ = tx.send(Cmd::Wake);
+            }
+            Ok(Reply::Json(json!({ "at": crate::walk::at(), "seconds": crate::walk::LAP, "around": crate::lock(state).snapshot.walk_around })))
         }
         (Method::Put, ["api", "v1", "trials", id]) => {
             let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
@@ -1043,8 +1086,8 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
         if let Some(m) = change.get("muted").and_then(Value::as_bool) {
             c.muted = m;
         }
-        if ["boost", "spatial", "width", "distance"].iter().any(|k| change.get(k).is_some()) && !OUTPUT_CHANNELS.contains(&ch) {
-            return Err(bad("boost and spatial are for game, chat, media and aux"));
+        if ["boost", "spatial", "width", "distance", "balance", "mono"].iter().any(|k| change.get(k).is_some()) && !OUTPUT_CHANNELS.contains(&ch) {
+            return Err(bad("boost, spatial, balance and mono are for game, chat, media and aux"));
         }
         if let Some(v) = change.get("boost").and_then(Value::as_f64) {
             c.boost = (v as f32).clamp(0.0, 12.0);
@@ -1058,6 +1101,12 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
         if let Some(v) = change.get("distance").and_then(Value::as_u64) {
             c.distance = v.min(100) as u8;
         }
+        if let Some(v) = change.get("balance").and_then(Value::as_f64) {
+            c.balance = v.clamp(-100.0, 100.0) as i8;
+        }
+        if let Some(v) = change.get("mono").and_then(Value::as_bool) {
+            c.mono = v;
+        }
         for (key, slot) in [("device", &mut c.device), ("fallback", &mut c.fallback)] {
             let Some(d) = change.get(key) else { continue };
             if ch == "master" {
@@ -1068,6 +1117,29 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
                 Some(id) if known.iter().any(|k| k == id) => Some(id.to_string()),
                 Some(_) => return Err(bad("unknown device id")),
             };
+        }
+        if (change.get("second").is_some() || change.get("outs").is_some()) && !OUTPUT_CHANNELS.contains(&ch) {
+            return Err(bad("second and outs are for game, chat, media and aux"));
+        }
+        if let Some(d) = change.get("second") {
+            c.second = match text_or_null(d)?.filter(|d| !d.is_empty()) {
+                Some(id) if !st.snapshot.outputs.iter().any(|o| o.id == id) => return Err(bad("unknown output device id")),
+                d => d.map(str::to_string),
+            };
+        }
+        if let Some(list) = change.get("outs") {
+            let list = list.as_array().filter(|l| l.len() <= 2).ok_or_else(|| bad("outs must be a list of up to two"))?;
+            for (o, new) in c.outs.iter_mut().zip(list) {
+                if let Some(v) = new.get("volume").and_then(Value::as_f64) {
+                    o.volume = (v as f32).clamp(0.0, 1.0);
+                }
+                if let Some(m) = new.get("muted").and_then(Value::as_bool) {
+                    o.muted = m;
+                }
+                if let Some(d) = new.get("delay").and_then(Value::as_u64) {
+                    o.delay = d.min(500) as u16;
+                }
+            }
         }
         if ch == "game" {
             st.config.surround = c.spatial; // with 7.1 where the silent device has it
@@ -1245,7 +1317,8 @@ fn state_json(state: &State) -> Value {
         let profile = c.effective_profile(ch, active.as_ref()).and_then(|id| st.profiles.iter().find(|p| p.channel == *ch && &p.id == id));
         json!({
             "id": ch, "label": config::label(ch), "volume": x.volume, "muted": x.muted, "device": x.device,
-            "boost": x.boost, "spatial": x.spatial, "width": x.width, "distance": x.distance,
+            "boost": x.boost, "spatial": x.spatial, "width": x.width, "distance": x.distance, "balance": x.balance, "mono": x.mono,
+            "second": x.second, "outs": x.outs,
             "fallback": x.fallback, "deviceMissing": missing, "activeDevice": active,
             "deviceProfiles": c.device_profiles.get(*ch).cloned().unwrap_or_default(),
             "profile": profile.map(|p| json!({ "id": p.id, "name": p.name })),
@@ -1262,6 +1335,12 @@ fn state_json(state: &State) -> Value {
         a.remembered = c.remembers(&exe);
     }
     apps.retain(|a| a.channel.is_some() || !a.device.is_empty()); // closed and just forgotten
+    let apps: Vec<Value> = apps.iter().map(|a| {
+        let mut v = json!(a);
+        let own = c.app_profile.get(&a.exe.to_lowercase()).and_then(|id| st.profiles.iter().find(|p| Some(&p.channel) == a.channel.as_ref() && &p.id == id));
+        v["profile"] = json!(own.map(|p| json!({ "id": p.id, "name": p.name })));
+        v
+    }).collect();
     json!({
         "enabled": c.enabled,
         "channels": channels,
@@ -1287,6 +1366,7 @@ fn state_json(state: &State) -> Value {
         "keyActions": c.key_actions,
         "notifications": c.notifications,
         "monitor": { "enabled": c.monitor.enabled, "level": c.monitor.level },
+        "night": c.night,
         "trials": c.trials,
         "surround": { "enabled": c.surround, "sinkChannels": st.snapshot.sink_channels, "apps": st.snapshot.surround_apps },
         "ducking": {
@@ -1422,14 +1502,14 @@ mod tests {
         let s = state();
         let (code, v) = call(&s, Method::Get, "/api/v1/state", "");
         assert_eq!(code, 200);
-        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "keyActions", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "shortcutLights", "deviceLooks", "autostart", "version"]));
+        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "keyActions", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "shortcutLights", "deviceLooks", "autostart", "version", "night"]));
         assert_eq!(keys(&v["windowsDefaults"]), set(&["output", "communications", "input"]));
         assert_eq!(v["sonar"], json!({ "channelsOnSonar": [], "defaultsOnSonar": false }));
         assert_eq!(keys(&v["eq"]), set(&["enabled", "available", "apps", "mic", "micAvailable", "micStatus", "gaps"]));
         let ids: Vec<&str> = v["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["master", "game", "chat", "media", "aux", "mic"]);
         assert_eq!(keys(&v["channels"][0]), set(&["id", "label", "volume", "muted"]));
-        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "boost", "spatial", "width", "distance", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile"]));
+        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "boost", "spatial", "width", "distance", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile", "second", "outs", "balance", "mono"]));
         assert_eq!(keys(&v["outputs"][0]), set(&["id", "name", "internal", "about"]));
         assert_eq!(call(&s, Method::Get, "/api/v1/headset", ""), (200, Value::Null));
         assert_eq!(call(&s, Method::Get, "/api/v1/levels", "").0, 500, "no audio in tests");
@@ -1485,11 +1565,52 @@ mod tests {
         assert_eq!((&game()["boost"], &game()["spatial"], &game()["width"], &game()["distance"]), (&json!(12.0), &json!(true), &json!(80), &json!(100)));
         assert!(crate::lock(&s).config.surround, "Game takes 7.1 where it can");
         assert_eq!(call(&s, Method::Put, "/api/v1/channels/mic", r#"{"boost": 3}"#).0, 400);
+        assert_eq!(call(&s, Method::Put, "/api/v1/channels/mic", r#"{"mono": true}"#).0, 400);
+        assert_eq!(call(&s, Method::Put, "/api/v1/channels/game", r#"{"balance": -250, "mono": true}"#).0, 200);
+        assert_eq!((&game()["balance"], &game()["mono"], &game()["spatial"]), (&json!(-100), &json!(true), &json!(true)), "spatial comes back with stereo");
+        let c = crate::lock(&s).config.channels["game"].clone();
+        assert!(c.has_effects() && !c.in_space());
         let look = |body: &str| call(&s, Method::Put, "/api/v1/device-looks", body);
         let (code, v) = look(r#"{"device": "Headphones (7- Arctis Nova 7)", "look": {"icon": "headset", "name": "My cans"}}"#);
         assert_eq!((code, &v["deviceLooks"]), (200, &json!({ "Headphones (Arctis Nova 7)": { "icon": "headset", "name": "My cans" } })));
         assert_eq!(look(r#"{"device": "x", "look": {"icon": "rocket"}}"#).0, 400);
         assert_eq!(look(r#"{"device": "Headphones (8- Arctis Nova 7)", "look": {}}"#).1["deviceLooks"], json!({}));
+    }
+
+    #[test]
+    fn a_channel_can_have_a_second_device() {
+        let s = state();
+        let put = |ch: &str, body: &str| call(&s, Method::Put, &format!("/api/v1/channels/{ch}"), body);
+        let (code, v) = put("media", r#"{"second": "{0.0.0.00000000}.{out}", "outs": [{"delay": 900}, {"volume": 0.25, "muted": true}]}"#);
+        assert_eq!((code, &v["channels"][3]["second"]), (200, &json!("{0.0.0.00000000}.{out}")));
+        assert_eq!(v["channels"][3]["outs"], json!([{ "volume": 1.0, "muted": false, "delay": 500 }, { "volume": 0.25, "muted": true, "delay": 0 }]));
+        let (_, v) = put("media", r#"{"outs": [{}, {"delay": 80}]}"#);
+        assert_eq!(v["channels"][3]["outs"][1], json!({ "volume": 0.25, "muted": true, "delay": 80 }), "the rest stays");
+        assert_eq!(put("media", r#"{"second": null}"#).1["channels"][3]["second"], Value::Null);
+        for (ch, body) in [("media", r#"{"second": "nope"}"#), ("media", r#"{"second": "{0.0.1.00000000}.{in}"}"#), ("media", r#"{"outs": 3}"#), ("mic", r#"{"second": null}"#), ("master", r#"{"outs": []}"#)] {
+            assert_eq!(put(ch, body).0, 400, "{ch} {body}");
+        }
+    }
+
+    #[test]
+    fn night_mode_has_a_switch_and_a_strength() {
+        let s = state();
+        assert_eq!(call(&s, Method::Get, "/api/v1/state", "").1["night"], json!({ "enabled": false, "strength": 100 }), "off until turned on");
+        assert_eq!(call(&s, Method::Put, "/api/v1/night", r#"{"enabled": true}"#).1["night"], json!({ "enabled": true, "strength": 100 }));
+        assert_eq!(call(&s, Method::Put, "/api/v1/night", r#"{"strength": 400}"#).1["night"], json!({ "enabled": true, "strength": 100 }));
+        assert_eq!(call(&s, Method::Put, "/api/v1/night", r#"{"strength": 40}"#).1["night"], json!({ "enabled": true, "strength": 40 }));
+    }
+
+    #[test]
+    fn the_walking_sound_is_checked() {
+        let _one = crate::walk::tests::alone();
+        let s = state();
+        let post = |body: &str| call(&s, Method::Post, "/api/v1/walk", body);
+        for body in ["{}", r#"{"channel": "mic"}"#, r#"{"channel": 3}"#, "x"] {
+            assert_eq!(post(body).0, 400, "{body}");
+        }
+        let (code, v) = post(r#"{"channel": null}"#);
+        assert_eq!((code, keys(&v)), (200, set(&["at", "seconds", "around"])));
     }
 
     #[test]
@@ -1534,6 +1655,30 @@ mod tests {
         let (_, v) = call(&s, Method::Put, "/api/v1/default-channel", r#"{"channel": null}"#);
         assert_eq!(v["defaultChannel"], Value::Null);
         assert_eq!(call(&s, Method::Put, "/api/v1/default-channel", r#"{"channel": "mic"}"#).0, 400);
+    }
+
+    #[test]
+    fn an_app_gets_a_profile_of_its_channel() {
+        let s = state();
+        let put = |body: &str| call(&s, Method::Put, "/api/v1/apps/Game.exe", body);
+        assert_eq!(put(r#"{"profile": "user-1"}"#).0, 404, "it is in no channel");
+        assert_eq!(put(r#"{"channel": "game", "profile": "user-1"}"#).0, 404, "a profile of Media");
+        assert!(crate::lock(&s).config.rules.is_empty(), "a refused change changes nothing");
+        let of = |v: &Value| v["apps"].as_array().unwrap().iter().find(|a| a["exe"] == "Game.exe").map(|a| a["profile"].clone());
+        crate::lock(&s).snapshot.apps = vec![crate::engine::AppInfo {
+            exe: "Game.exe".into(), name: "Game".into(), channel: None, device: "Speakers".into(), playing: true, volume: 1.0, muted: false, app_volume: 1.0, remembered: false,
+        }];
+        let (code, v) = put(r#"{"channel": "media", "profile": "user-1"}"#);
+        assert_eq!((code, of(&v)), (200, Some(json!({ "id": "user-1", "name": "user-1" }))));
+        assert_eq!(of(&put(r#"{"channel": "media", "volume": 0.5}"#).1), Some(json!({ "id": "user-1", "name": "user-1" })), "still there");
+        assert_eq!(of(&put(r#"{"profile": null}"#).1), Some(Value::Null));
+        put(r#"{"profile": "user-1"}"#);
+        assert_eq!(of(&put(r#"{"channel": "aux"}"#).1), Some(Value::Null), "another channel: like that channel");
+        assert!(crate::lock(&s).config.app_profile.is_empty());
+        put(r#"{"channel": "media", "profile": "user-1"}"#);
+        call(&s, Method::Delete, "/api/v1/profiles/media/user-1", "");
+        assert!(crate::lock(&s).config.app_profile.is_empty(), "deleted: like the channel");
+        assert_eq!(put(r#"{"profile": 3}"#).0, 400);
     }
 
     #[test]
@@ -1936,6 +2081,8 @@ mod tests {
             (Method::Put, "remaps"),
             (Method::Put, "ducking"),
             (Method::Put, "monitor"),
+            (Method::Put, "night"),
+            (Method::Post, "walk"),
             (Method::Put, "surround"),
             (Method::Put, "trials/ducking"),
             (Method::Put, "notifications"),

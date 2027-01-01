@@ -42,6 +42,45 @@ pub struct Channel {
     /// Spatial audio: from close to the ears (0) to far away in a big room (100).
     #[serde(default)]
     pub distance: u8,
+    /// -100 (only left) to 100 (only right). The other side gets quieter, neither gets louder.
+    #[serde(default)]
+    pub balance: i8,
+    /// The same in both ears. Spatial audio is off meanwhile.
+    #[serde(default)]
+    pub mono: bool,
+    /// Another device that plays the same at the same time (not for the mic).
+    #[serde(default)]
+    pub second: Option<String>,
+    /// Only used with a second device: what `device` and `second` have for themselves.
+    #[serde(default)]
+    pub outs: [OutConfig; 2],
+}
+
+impl Channel {
+    /// Spatial audio as it is heard: mono leaves nothing of it.
+    pub fn in_space(&self) -> bool {
+        self.spatial && !self.mono
+    }
+
+    /// Whether anything but the profile changes the sound, so it has to go through open-sonar.
+    pub fn has_effects(&self) -> bool {
+        self.in_space() || self.boost > 0.0 || self.mono || self.balance != 0
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct OutConfig {
+    pub volume: f32,
+    pub muted: bool,
+    /// Milliseconds, 0-500.
+    pub delay: u16,
+}
+
+impl Default for OutConfig {
+    fn default() -> Self {
+        Self { volume: 1.0, muted: false, delay: 0 }
+    }
 }
 
 fn default_width() -> u8 {
@@ -50,7 +89,7 @@ fn default_width() -> u8 {
 
 impl Default for Channel {
     fn default() -> Self {
-        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width(), distance: 0 }
+        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width(), distance: 0, balance: 0, mono: false, second: None, outs: Default::default() }
     }
 }
 
@@ -76,6 +115,8 @@ pub struct Config {
     pub default_channel: Option<String>,
     /// lower-case exe name -> volume inside its channel (missing = 100%).
     pub app_volume: BTreeMap<String, f32>,
+    /// lower-case exe name -> sound profile of its own, one of its channel's (else it sounds like the channel).
+    pub app_profile: BTreeMap<String, String>,
     /// lower-case exe names the user took out of every channel: `default_channel` skips them.
     pub unrouted: BTreeSet<String>,
     /// lower-case exe names whose Windows volume open-sonar set: put back to 100% when it lets go.
@@ -127,6 +168,8 @@ pub struct Config {
     pub notifications: bool,
     /// Turn Media (and optionally Game) down while someone talks in Chat.
     pub duck: DuckConfig,
+    /// Night mode: quiet sounds up and loud ones down, in every output channel.
+    pub night: NightConfig,
     /// Mic monitor: hear the processed mic on the Chat channel's device.
     pub monitor: MonitorConfig,
     /// Virtual 7.1 for the Game channel (needs Steam Streaming Speakers set to 7.1 in Windows).
@@ -143,6 +186,20 @@ pub struct Trial {
     pub note: String,
     /// Local time it was last set.
     pub at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct NightConfig {
+    pub enabled: bool,
+    /// 0-100.
+    pub strength: u8,
+}
+
+impl Default for NightConfig {
+    fn default() -> Self {
+        Self { enabled: false, strength: 100 }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -718,6 +775,7 @@ impl Default for Config {
             original_pins: BTreeMap::new(),
             default_channel: None,
             app_volume: BTreeMap::new(),
+            app_profile: BTreeMap::new(),
             app_paths: BTreeMap::new(),
             profile: BTreeMap::new(),
             setups: BTreeMap::new(),
@@ -742,6 +800,7 @@ impl Default for Config {
             cycle_outputs: vec!["Arctis Nova 7".into(), "SAMSUNG".into()],
             notifications: true,
             duck: DuckConfig::default(),
+            night: NightConfig::default(),
             monitor: MonitorConfig::default(),
             surround: false,
             trials: BTreeMap::new(),
@@ -888,7 +947,7 @@ impl Config {
 
     /// Use device `new` everywhere `old` was chosen.
     pub fn replace_device(&mut self, old: &str, new: &str) {
-        let slots = self.channels.values_mut().flat_map(|c| [&mut c.device, &mut c.fallback]);
+        let slots = self.channels.values_mut().flat_map(|c| [&mut c.device, &mut c.fallback, &mut c.second]);
         let slots = slots.chain(self.setups.values_mut().flat_map(|s| s.values_mut())).chain(self.original_pins.values_mut());
         for d in slots.filter(|d| d.as_deref() == Some(old)) {
             *d = Some(new.to_string());

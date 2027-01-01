@@ -1,6 +1,6 @@
 [package]
 name = "open-sonar"
-version = "0.9.1"
+version = "0.10.0"
 description = "Lightweight audio mixer and SteelSeries gear app"
 license = "MIT"
 repository = "https://github.com/aamarnath1/open-sonar"

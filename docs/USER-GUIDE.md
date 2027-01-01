@@ -25,6 +25,10 @@ channel opens beside it.
 - **Plays on**: the device. Virtual devices (Sonar, Steam Streaming, VB-Cable) are left out.
   The line under it says what the device is and how Windows runs it, and warns when that can sound odd (a DAC's rate is
   set in Windows: Sound settings › the device › Format).
+- **Also play on**: a second device for the channel, for example the TV next to the headset. Each has its own volume, mute
+  and **Later by** (up to half a second). open-sonar cannot know how late a TV is: in one room you hear an echo until you
+  make the faster one later. Turn off or unplug one, and the other goes on. It needs presets and sound effects turned on
+  and a device chosen, not "Windows default". Spatial audio is the same on both, so it suits two headphones best.
 - **Sound**: how it sounds, see below.
 - **Apps**: each app's own volume and channel. You can also drag an app's icon onto another row, or onto **No
   channel**. An icon with a colored edge is playing now. An app shows a letter until open-sonar has seen it play once.
@@ -49,16 +53,28 @@ an icon and a name for each of your devices.
   quieter, sideways for the pitch. The names under it say what is where (rumble, bass, warmth, voices, footsteps,
   detail, sparkle). Double-click puts a point back to 0. A ready-made preset stays as it is: your change becomes your
   own copy, which you can rename.
+- **A preset per game**: under Apps, each app has **Sounds like Game** (or its channel). Choose a preset there and only
+  that app gets it, whenever it plays, in front or not. It comes before the preset for the device and the channel's.
+  **Edit** next to it changes that app's sound; the editor always says whose sound you change. An app that is playing may switch
+  only when it opens its sound again. If a launcher and the game it started have different presets, the
+  launcher plays without one until the game is closed.
 - **+ New preset** (top of the preset list) makes one of your own from what you hear now: name it, and change it.
 - **Share** copies a preset as a code. **Add from a share code** (at the end of the preset list) shows the curve before you
   keep it. Color themes have the same in My gear. Nothing is uploaded.
 - **Spatial audio** is for headphones: sound comes from around you instead of from inside your head. Pick a place (Close
   up, Natural, Immersive, Cinema, Concert), or drag a speaker on the map: around you is focused to immersive, away
   from you is close to far. The sliders do the same.
+  **Hear it walk** plays footsteps with the channel's real settings, and a dot on the map shows where they are. Move the
+  sliders meanwhile. Without 7.1 the sound is stereo, so they go from left to right only. They stop when you leave the page.
   Only real 7.1 (below) can put sounds behind you. Does the game have 3D sound of its own (HRTF, as in CS2 and Valorant)?
   Use that and leave Spatial audio off: two at once blur where sounds come from.
 - **Smart volume** (Edit EQ) turns quiet parts up and loud parts down over a few seconds. Low, medium and high is how loud
   it all ends up. Leave it off in shooters: it hides how far away a sound is.
+- **Balance** makes one side quieter, never the other one louder. Double-click puts it back in the middle.
+- **Mono** plays the same in both ears, for listening with one. Spatial audio is off for that channel meanwhile.
+- **Night mode** (Settings) turns quiet sounds up and loud ones down at once, for late hours, in all channels but the mic. It
+  replaces Smart volume while it is on. Each app is handled by itself: a loud game does not turn your music down. Your
+  volume sliders work as before. It hides how far away a sound is, so leave it off in shooters.
 - **Volume boost** goes above 100%. Loud peaks are held back so that it does not crackle.
 - Presets and sound effects can be turned off for all channels: Settings › **Presets and sound effects**. While they are on, the
   apps play through open-sonar, which adds about 40-50 ms. Apps join the next time they start playing.

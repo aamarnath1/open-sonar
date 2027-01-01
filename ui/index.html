@@ -125,6 +125,12 @@
   .appline .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
   .appline .pct { font-size: 12px; color: var(--dim); } .appline select { width: 100%; font-size: 12px; padding: 4px 8px; }
   .forget { display: none; padding: 2px 8px; border-color: transparent; background: none; color: var(--faint); font-size: 16px; } .forget:hover { color: var(--red); }
+  .side .extra.also { grid-template-columns: 1fr minmax(0, 190px); margin-top: 8px; } .two { display: grid; gap: 8px; margin-top: 6px; }
+  .out { display: grid; grid-template-columns: 62px minmax(0, 1fr) 52px; align-items: center; gap: 6px 10px; padding: 10px 12px; border-radius: 10px; background: var(--panel2); font-size: 12px; color: var(--dim); }
+  .out b { grid-column: 1 / 3; color: var(--fg); font-size: 13px; } .out .mute { justify-self: end; } .out output { text-align: right; font-variant-numeric: tabular-nums; }
+  .map .walker { pointer-events: none; fill: var(--fg); stroke: var(--c); stroke-width: 3; }
+  .own { grid-column: 2 / -1; display: flex; gap: 8px; } .own select { flex: 1; min-width: 0; color: var(--dim); } .own button { font-size: 12px; padding: 4px 9px; }
+  #eqEditor .target { margin-bottom: 8px; font-size: 13px; } .target small { display: block; margin-top: 2px; color: var(--amber); }
   .saved .appline { grid-template-columns: 38px minmax(0, 1fr) 40px 100px 28px; } .saved .forget { display: block; } .saved .vu { display: none; }
   body.dragging { cursor: grabbing; user-select: none; }
   body.dragging [data-drop] { border-style: dashed; border-color: var(--c); }
@@ -410,6 +416,8 @@ setLook(); prefersLight.onchange = setLook;
       <label class="set"><span><b>Quieter music while people talk</b><small>Lowers Media while someone talks in Chat. <span id="duckNow"></span></small></span><input type="checkbox" class="tg" id="duckOn"></label>
       <div class="set sub" id="duckMore">By <input type="range" id="duckDb" min="3" max="30" step="1" style="width:130px" aria-label="How much quieter"> <span id="duckDbOut"></span>
         <label><input type="checkbox" id="duckGame"> Game too</label></div>
+      <label class="set"><span><b>Night mode</b><small>Turns quiet sounds up and loud ones down at once, in every channel but the mic. Replaces Smart volume meanwhile. <span id="nightNote"></span></small></span><input type="checkbox" class="tg" id="nightOn"></label>
+      <div class="set sub" id="nightMore">Strength <input type="range" id="nightHow" min="10" max="100" step="5" style="width:130px" aria-label="Strength of night mode"> <span id="nightOut"></span></div>
     </section>
     <section><h3>Apps and devices</h3>
       <div class="set"><span><b>New apps go to</b><small>Where an app lands the first time it plays something.</small></span><select id="default" class="chan" aria-label="New apps go to"></select></div>
@@ -492,8 +500,8 @@ let truth = "null"; // the last state the server sent: the page goes back to it 
 function accept(next) {
   S = next; truth = JSON.stringify(next);
   render();
-  const c = editing && S.channels.find(x => x.id === editing);
-  if (c && (c.profile ? c.profile.id : null) !== editingId) openEditor(editing); // the channel changed its profile
+  const now = editing && soundOf(editing, editingApp);
+  if (editing && (now ? now.id : null) !== editingId) openEditor(editing, editingApp); // the channel (or app) changed its profile
 }
 // A user change: send it, and take the state it returns (if any) as the new truth.
 async function act(method, path, body) {
@@ -511,6 +519,7 @@ async function poll() {
 }
 async function show(next) {
   for (const c of next.channels) if (c.id !== "master" && (!P[c.id] || (c.profile && !P[c.id].some(p => p.id === c.profile.id)))) P[c.id] = ((await api("GET", `/api/v1/profiles/${c.id}`)) || {}).profiles;
+  for (const a of next.apps) if (a.profile && P[a.channel] && !P[a.channel].some(p => p.id === a.profile.id)) P[a.channel] = ((await api("GET", `/api/v1/profiles/${a.channel}`)) || {}).profiles;
   accept(next);
 }
 
@@ -697,16 +706,20 @@ function card(c) {
 function details(c, k, { out, mic, none, who }) {
   const p = k.panel = document.createElement("div"), q = s => p.querySelector(s);
   p.innerHTML = who("div") + (none ? `<span class="note">open-sonar leaves these apps alone. Drag one to a channel, or choose it here.</span>` : `
-    <h4>${mic ? "Listens to" : "Plays on"}</h4><div class="devs"></div><span class="miss"></span>${out ? `<span class="note about"></span><span class="miss odd"></span>` : ""}
+    <h4>${mic ? "Listens to" : "Plays on"}</h4><div class="devs"></div><span class="miss"></span>${out ? `<span class="note about"></span><span class="miss odd"></span>
+      <div class="extra also"><b>Also play on</b><select aria-label="Second output for ${esc(c.label)}"></select></div><div class="two" hidden></div><span class="note twoNote"></span>` : ""}
     <h4>${mic ? "Voice preset" : "Preset"}</h4><div class="line"><div class="pick"><button aria-haspopup="listbox" aria-label="Preset for ${esc(c.label)}"><span></span></button></div><button class="editEq">Edit EQ</button></div>
     <div class="eqslot"></div><span class="note eqOff">Presets and sound effects are turned off. <button>Turn on</button></span>
     ${out ? `<h4>Sound effects</h4>
       <label class="extra" title="For headphones: sound comes from around you instead of from inside your head"><b>Spatial audio</b><span></span><span><input type="checkbox" class="tg small spat"></span></label>
       <div class="moods">${ROOMS.map(([n, w, d, why]) => `<button data-w="${w}" data-d="${d}" title="${why}">${n}</button>`).join("")}</div>
       <div class="room"><svg class="map" role="img" aria-label="You in the middle, the speakers around you. The sliders below do the same as dragging a speaker."></svg>
+      <div class="line"><button class="walkBtn" aria-pressed="false" title="Footsteps with this channel's preset, effects, volume and device">Hear it walk</button><span class="note walkNote"></span></div>
       <label class="extra"><b class="wideName">Focus to immersive</b><input type="range" class="wide" min="0" max="100" step="5" aria-label="From focused to immersive"><span class="wideOut"></span></label>
       <label class="extra"><b>Close to far</b><input type="range" class="dist" min="0" max="100" step="5" aria-label="From close to far away"><span class="distOut"></span></label></div>
-      <label class="extra" title="Louder than 100%. Loud peaks are held back, so it does not crackle."><b>Volume boost</b><input type="range" class="boost" min="0" max="12" step="1" aria-label="Volume boost in dB"><span class="boostOut"></span></label><span class="note spatNote"></span>` : ""}
+      <label class="extra" title="Louder than 100%. Loud peaks are held back, so it does not crackle."><b>Volume boost</b><input type="range" class="boost" min="0" max="12" step="1" aria-label="Volume boost in dB"><span class="boostOut"></span></label><span class="note spatNote"></span>
+      <label class="extra" title="Turns the other side down. Nothing gets louder."><b>Balance</b><input type="range" class="bal" min="-100" max="100" step="5" aria-label="Balance between left and right"><span class="balOut"></span></label>
+      <label class="extra" title="For listening with one ear: nothing is only on the other side"><b>Mono</b><span></span><span><input type="checkbox" class="tg small mono"></span></label><span class="note monoNote"></span>` : ""}
     ${mic ? `<h4>How you sound</h4><div class="line"><button class="micTest" title="Shows your mic next to what apps hear">Test mic</button>
       <label title="Plays your mic the way others hear it, on the Chat channel's device"><input type="checkbox" class="monOn"> Hear myself</label><input type="range" class="monLevel" min="0" max="100" style="width:90px" aria-label="How loud you hear yourself"></div>
       <div class="mt" hidden><div>Your mic <div class="lv"><i id="mtRaw"></i></div></div><div>What apps hear <div class="lv"><i id="mtOut"></i></div></div></div>
@@ -739,6 +752,20 @@ function details(c, k, { out, mic, none, who }) {
     k.spat = q(".spat"); k.wide = q(".wide"); k.boost = q(".boost"); k.wideOut = q(".wideOut"); k.boostOut = q(".boostOut"); k.spatNote = q(".spatNote");
     Object.assign(k, { about: q(".about"), odd: q(".odd"), moods: q(".moods"), room: q(".room"), map: q(".map"), dist: q(".dist"), distOut: q(".distOut"), wideName: q(".wideName") });
     guard(k.spat).onchange = () => put({ spatial: k.spat.checked });
+    k.walkBtn = q(".walkBtn"); k.walkNote = q(".walkNote");
+    k.walkBtn.onclick = () => walking === c.id ? stopWalk() : startWalk(c.id);
+    k.also = guard(q(".also select")); k.two = q(".two"); k.twoNote = q(".twoNote");
+    k.also.onchange = () => { touching.delete(k.also); put({ second: k.also.value || null }); };
+    k.two.innerHTML = [0, 1].map(() => `<div class="out"><b></b><button class="mute"></button>
+      <span>Volume</span><input type="range" min="0" max="100" aria-label="Volume here"><output></output><span>Later by</span><input type="range" min="0" max="500" step="5" aria-label="Delay here in milliseconds"><output></output></div>`).join("");
+    k.outs = [...k.two.children].map((el, i) => {
+      const [vol, late] = el.querySelectorAll("input"), [volOut, lateOut] = el.querySelectorAll("output"), only = b => ({ outs: i ? [{}, b] : [b] });
+      const sendVol = throttled(v => put(only({ volume: v }))), sendLate = throttled(v => put(only({ delay: v }))), mute = el.querySelector(".mute");
+      guard(vol).oninput = () => { setText(volOut, vol.value + "%"); sendVol(vol.value / 100); };
+      guard(late).oninput = () => { setText(lateOut, late.value + " ms"); sendLate(+late.value); };
+      mute.onclick = () => put(only({ muted: !S.channels.find(x => x.id === c.id).outs[i].muted }));
+      return { name: el.querySelector("b"), mute, vol, late, volOut, lateOut };
+    });
     const place = throttled(b => put(b)), boost = throttled(v => put({ boost: v }));
     const move = () => { drawRoom(c.id, k, +k.wide.value, +k.dist.value); place({ width: +k.wide.value, distance: +k.dist.value }); };
     guard(k.wide).oninput = guard(k.dist).oninput = move;
@@ -756,9 +783,14 @@ function details(c, k, { out, mic, none, who }) {
       };
       k.map.onpointerup = k.map.onpointercancel = () => { k.held = false; k.map.onpointermove = k.map.onpointerup = k.map.onpointercancel = null; };
     };
+    Object.assign(k, { bal: guard(q(".bal")), balOut: q(".balOut"), mono: guard(q(".mono")), monoNote: q(".monoNote") });
+    const balance = throttled(v => put({ balance: v }));
+    k.bal.oninput = () => { setText(k.balOut, sideName(+k.bal.value)); balance(+k.bal.value); };
+    k.bal.ondblclick = () => { k.bal.value = 0; k.bal.oninput(); };
+    k.mono.onchange = () => put({ mono: k.mono.checked });
     guard(k.boost).oninput = () => { setText(k.boostOut, `+${k.boost.value} dB`); boost(+k.boost.value); };
   }
-  k.edit.onclick = () => editing === c.id ? closeEditor() : openEditor(c.id);
+  k.edit.onclick = () => editing === c.id && !editingApp ? closeEditor() : openEditor(c.id);
   if (mic) {
     k.monOn = q(".monOn"); k.monLevel = q(".monLevel"); k.status = q(".micStatus"); k.echo = q(".echo");
     const mt = q(".micTest");
@@ -768,6 +800,7 @@ function details(c, k, { out, mic, none, who }) {
     mt.onclick = () => { micTest = !micTest; mt.classList.toggle("on", micTest); setText(mt, micTest ? "Stop test" : "Test mic"); q(".mt").hidden = !micTest; };
   }
 }
+const sideName = v => v ? `${v < 0 ? "left" : "right"} ${Math.abs(v)}` : "middle";
 const wideName = v => v < 25 ? "focus" : v < 60 ? "natural" : v < 85 ? "wide" : "immersive";
 const distName = v => v < 15 ? "close" : v < 45 ? "nearby" : v < 80 ? "far" : "very far";
 // Ready-made places: name, width, distance.
@@ -777,10 +810,10 @@ const NEAR = 36, FAR = 90; // how far from the head a speaker is drawn, in map u
 function drawRoom(ch, k, w, d) {
   const seven = ch === "game" && S.surround.sinkChannels === 8, r = NEAR + (FAR - NEAR) * d / 100, a = 30 + 50 * w / 100;
   const spots = seven ? [-30, 30, 0, -90, 90, -150, 150] : [-a, a], at = z => [160 + r * Math.sin(z * Math.PI / 180), 100 - r * Math.cos(z * Math.PI / 180)];
-  if (!k.map.firstChild || k.map.childElementCount !== spots.length + 1) {
+  if (!k.map.firstChild || k.map.childElementCount !== spots.length + 2) {
     k.map.innerHTML = `<g class="still">${[NEAR, (NEAR + FAR) / 2, FAR].map(x => `<circle class="ring" cx="160" cy="100" r="${x}"/>`).join("")}<circle class="wash" cx="160" cy="100"/>
       <path class="head" d="M160 80l6 7h-12z"/><ellipse class="head" cx="143" cy="100" rx="4" ry="7"/><ellipse class="head" cx="177" cy="100" rx="4" ry="7"/><circle class="head" cx="160" cy="100" r="16"/></g>`
-      + spots.map(() => `<g class="spk"><circle class="hit" r="18"/><circle class="glow" data-spk="${ch}" r="8"/><circle class="dot" r="8"/></g>`).join("");
+      + spots.map(() => `<g class="spk"><circle class="hit" r="18"/><circle class="glow" data-spk="${ch}" r="8"/><circle class="dot" r="8"/></g>`).join("") + `<circle class="walker" r="6" visibility="hidden"/>`;
     k.map.setAttribute("viewBox", seven ? "0 0 320 200" : "0 0 320 126");
     k.map.classList.toggle("placed", seven);
   }
@@ -790,6 +823,36 @@ function drawRoom(ch, k, w, d) {
   setText(k.wideOut, seven ? w + "%" : wideName(w)); setText(k.distOut, distName(d));
   for (const b of k.moods.children) { const on = !k.room.hidden && +b.dataset.w === w && +b.dataset.d === d; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); }
 }
+// ---- footsteps that walk around you: the server plays them, the dot follows ----
+let walking = null, walkAt = 0, walkSeen = 0, walkLap = 12, walkAround = false;
+const canWalk = ch => walking === ch && picked === ch && !document.hidden && document.body.className === "mixPage" && !cards[ch].room.hidden;
+async function askWalk() {
+  const ch = walking, r = await api("POST", "/api/v1/walk", { channel: ch });
+  if (!r) return stopWalk();
+  if (walking !== ch) return;
+  walkAt = r.at; walkLap = r.seconds; walkAround = r.around; walkSeen = performance.now();
+  setText(cards[ch].walkNote, walkAround ? "All the way around you." : "This sound is stereo: two speakers, so it can only go from left to right and never behind you.");
+}
+function startWalk(ch) { stopWalk(); walking = ch; setText(cards[ch].walkBtn, "Stop"); cards[ch].walkBtn.setAttribute("aria-pressed", true); askWalk(); setTimeout(() => { if (walking === ch) askWalk(); }, 300); requestAnimationFrame(drawWalk); }
+function stopWalk() {
+  if (!walking) return;
+  const k = cards[walking]; walking = null;
+  setText(k.walkBtn, "Hear it walk"); k.walkBtn.setAttribute("aria-pressed", false); setText(k.walkNote, "");
+  const dot = k.map.querySelector(".walker"); if (dot) dot.setAttribute("visibility", "hidden");
+  fetch("/api/v1/walk", { method: "POST", body: `{"channel": null}`, keepalive: true }).catch(() => null); // also while the page closes
+}
+function drawWalk() {
+  if (!walking) return;
+  if (!canWalk(walking)) return stopWalk();
+  const k = cards[walking], dot = k.map.querySelector(".walker"), at = walkAt + (performance.now() - walkSeen) / 1000 / walkLap;
+  const r = NEAR + (FAR - NEAR) * k.dist.value / 100, side = 30 + 50 * k.wide.value / 100; // where the speakers stand
+  const a = (walkAround ? at * 360 : side * Math.sin(at * 2 * Math.PI)) * Math.PI / 180;
+  if (dot) { dot.setAttribute("cx", (160 + r * Math.sin(a)).toFixed(1)); dot.setAttribute("cy", (100 - r * Math.cos(a)).toFixed(1)); dot.setAttribute("visibility", walkSeen ? "visible" : "hidden"); }
+  requestAnimationFrame(drawWalk);
+}
+setInterval(() => { if (walking && canWalk(walking)) askWalk(); else stopWalk(); }, 1000);
+addEventListener("pagehide", stopWalk);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopWalk(); });
 // What the device is, and what about it can make the sound odd.
 const PLUGS = { headphones: "headphones", speakers: "speakers", hdmi: "HDMI or DisplayPort", digital: "digital output" };
 function aboutDevice(a) { return a ? [a.bus === "usb" ? "USB" : a.bus === "bluetooth" ? "Bluetooth" : "", PLUGS[a.kind] || ""].filter(Boolean).join(" ").replace(/^./, x => x.toUpperCase()) : ""; }
@@ -831,7 +894,7 @@ function presetPicker(ch, k) {
     };
     const rows = () => [...list.querySelectorAll("button")];
     const mark = () => rows().forEach((b, i) => { b.classList.toggle("at", i === at); if (i === at) b.scrollIntoView({ block: "nearest" }); });
-    const choose = async b => { close(); btn.focus(); if (b.dataset.code !== undefined) return presetFromCode(ch); const again = editing === ch; await k.choose(b.dataset.id); if (again) openEditor(ch); };
+    const choose = async b => { close(); btn.focus(); if (b.dataset.code !== undefined) return presetFromCode(ch); const again = editing === ch && !editingApp; await k.choose(b.dataset.id); if (again) openEditor(ch); };
     input.oninput = draw;
     pop.querySelector(".new").onclick = () => { close(); btn.focus(); newPreset(ch, k); };
     pop.onkeydown = e => {
@@ -871,20 +934,37 @@ function renderChannels() {
     const list = P[c.id] || [];
     k.pick.firstChild.disabled = !list.length; setText(k.pick.querySelector("span"), c.profile ? c.profile.name : "None");
     k.edit.disabled = !c.profile;
-    setText(k.edit, editing === c.id ? "Done" : "Edit EQ");
+    setText(k.edit, editing === c.id && !editingApp ? "Done" : "Edit EQ");
     k.eqOff.hidden = S.eq.enabled;
     k.pin.disabled = !c.profile;
     if (free(k.pin)) k.pin.checked = !!c.deviceProfiles[c.activeDevice || "default"];
     setText(k.pin.nextElementSibling, `Always use this preset on ${activeName}`);
     if (k.spat) {
-      if (free(k.spat)) k.spat.checked = c.spatial;
-      k.room.hidden = !c.spatial;
+      const spatial = c.spatial && !c.mono;
+      if (free(k.spat)) k.spat.checked = spatial;
+      k.spat.disabled = c.mono; for (const b of k.moods.children) b.disabled = c.mono;
+      if (free(k.mono)) k.mono.checked = c.mono;
+      if (free(k.bal)) { k.bal.value = c.balance; setText(k.balOut, sideName(c.balance)); }
+      setText(k.monoNote, c.mono ? "Both ears hear the same, so Spatial audio is off for this channel while Mono is on." : "");
+      k.room.hidden = !spatial;
       if (free(k.wide) && free(k.dist) && !k.held) { k.wide.value = c.width; k.dist.value = c.distance; drawRoom(c.id, k, c.width, c.distance); }
       const a = active && active.about || S.outputs.filter(d => d.id === S.windowsDefaults.output).map(d => d.about)[0];
       setText(k.about, a ? [aboutDevice(a), a.bits + " bit", a.rate / 1000 + " kHz", a.channels > 2 ? a.channels + " channels" : ""].filter(Boolean).join(" · ") : "");
-      setText(k.odd, oddDevice(a, c.spatial));
+      setText(k.odd, oddDevice(a, spatial));
+      const nameOf = id => { const d = S.outputs.find(d => d.id === id); return d ? shortName(d.name) : "a device that is missing"; }, twice = !!(c.second && c.device && c.second !== c.device);
+      k.also.disabled = !c.device && !c.second;
+      setOptions(k.also, `<option value="">Nothing else</option>` + S.outputs.filter(d => (!d.internal && d.id !== c.device) || d.id === c.second).map(d => `<option value="${esc(d.id)}">${esc(shortName(d.name))}</option>`).join("") + (c.second && !S.outputs.some(d => d.id === c.second) ? `<option value="${esc(c.second)}">Missing device</option>` : ""), c.second);
+      k.two.hidden = !twice;
+      k.outs.forEach((o, i) => {
+        const set = c.outs[i], n = nameOf(i ? c.second : c.device);
+        setText(o.name, n); setHTML(o.mute, ICONS["sound" + (set.muted ? "Off" : "")]); o.mute.className = "mute" + (set.muted ? " muted" : "");
+        o.mute.setAttribute("aria-label", `Mute ${c.label} on ${n}`); o.mute.setAttribute("aria-pressed", set.muted);
+        if (free(o.vol)) { o.vol.value = Math.round(set.volume * 100); setText(o.volOut, o.vol.value + "%"); }
+        if (free(o.late)) { o.late.value = set.delay; setText(o.lateOut, set.delay + " ms"); }
+      });
+      setText(k.twoNote, !c.device ? (c.second ? "Choose a device above, not “Windows default”: only then can a second one play along." : "") : c.second && !S.eq.enabled ? "The second output needs presets and sound effects turned on." : !twice ? "" : !S.outputs.some(d => d.id === c.second) ? "The second device is missing. It joins in again when it is back." : "Both in one room and you hear an echo? Make the one you hear first later until they match. open-sonar cannot know how late a TV is.");
       if (free(k.boost)) { k.boost.value = c.boost; setText(k.boostOut, c.boost ? `+${Math.round(c.boost)} dB` : "off"); }
-      setText(k.spatNote, !c.spatial ? "" : a && a.kind !== "headphones" ? "Spatial audio is made for headphones. If you listen on speakers here, leave it off." : c.id === "game" && S.surround.sinkChannels !== 8 ? "Does the game have its own 3D sound (HRTF), like CS2 or Valorant? Use that and leave this off: two at once blur where sounds come from. This game sound is stereo now, so nothing can come from behind. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
+      setText(k.spatNote, !spatial ? "" : a && a.kind !== "headphones" ? "Spatial audio is made for headphones. If you listen on speakers here, leave it off." : c.id === "game" && S.surround.sinkChannels !== 8 ? "Does the game have its own 3D sound (HRTF), like CS2 or Valorant? Use that and leave this off: two at once blur where sounds come from. This game sound is stereo now, so nothing can come from behind. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
     }
     if (!mic) continue;
     if (S.monitor) { if (free(k.monOn)) k.monOn.checked = S.monitor.enabled; setRange(k.monLevel, Math.round(S.monitor.level * 100)); }
@@ -962,6 +1042,11 @@ function assign(exe, channel) {
   act("PUT", `/api/v1/apps/${encodeURIComponent(exe)}`, { channel: channel || null });
 }
 
+const chooseFor = (exe, id) => act("PUT", `/api/v1/apps/${encodeURIComponent(exe)}`, { profile: id });
+function ownOptions(ch) {
+  const all = P[ch] || [], group = (title, l) => l.length ? `<optgroup label="${title}">${l.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</optgroup>` : "";
+  return `<option value="">Sounds like ${cap(ch)}</option>` + group("Mine", all.filter(p => !p.preset)) + group("Ready-made", all.filter(p => p.preset));
+}
 const tiles = {};
 function tile(a) {
   if (tiles[a.exe]) return tiles[a.exe];
@@ -969,10 +1054,11 @@ function tile(a) {
   chip.dataset.exe = a.exe;
   line.className = "appline";
   line.innerHTML = `<div class="ic"></div><div><div class="nm"></div><input type="range" class="fill" min="0" max="100"><div class="vu" style="margin:0"><i data-app="${esc(a.exe)}"></i></div></div><span class="pct"></span>
-    <select class="chan"><option value="">No channel</option>${CHANS.map(c => `<option value="${c}">${cap(c)}</option>`).join("")}</select><button class="forget" title="Forget this app" aria-label="Forget ${esc(a.name)}">×</button>`;
+    <select class="chan"><option value="">No channel</option>${CHANS.map(c => `<option value="${c}">${cap(c)}</option>`).join("")}</select><button class="forget" title="Forget this app" aria-label="Forget ${esc(a.name)}">×</button>
+    <div class="own"><select aria-label="Preset for ${esc(a.name)}" title="A preset for this app alone. It is used whenever the app plays, also in the background."></select><button>Edit</button></div>`;
   const lineChip = line.firstChild.appendChild(document.createElement("div")); // the icon in the line can be dragged too
   lineChip.dataset.exe = a.exe;
-  const k = { chip, line, lineChip, nm: line.querySelector(".nm"), pct: line.querySelector(".pct"), vol: guard(line.querySelector("input")), sel: guard(line.querySelector("select")) };
+  const k = { chip, line, lineChip, nm: line.querySelector(".nm"), pct: line.querySelector(".pct"), vol: guard(line.querySelector("input")), sel: guard(line.querySelector("select")), ownBox: line.querySelector(".own"), own: guard(line.querySelector(".own select")), ownEdit: line.querySelector(".own button") };
   k.icon = running => { // a letter until there is an icon
     k.asked = running;
     for (const box of [chip, lineChip]) {
@@ -988,6 +1074,8 @@ function tile(a) {
   const send = throttled(v => act("PUT", `/api/v1/apps/${encodeURIComponent(a.exe)}`, { volume: v }));
   k.vol.oninput = () => { paint(k.vol); setText(k.pct, k.vol.value + "%"); send(k.vol.value / 100); };
   k.sel.onchange = () => { touching.delete(k.sel); assign(a.exe, k.sel.value); };
+  k.own.onchange = () => { touching.delete(k.own); chooseFor(a.exe, k.own.value || null); };
+  k.ownEdit.onclick = () => editingApp === a.exe ? closeEditor() : openEditor(S.apps.find(x => x.exe === a.exe).channel, a.exe);
   line.querySelector(".forget").onclick = () => act("DELETE", `/api/v1/apps/${encodeURIComponent(a.exe)}`);
   return (tiles[a.exe] = k);
 }
@@ -995,7 +1083,7 @@ function renderApps() {
   if (dragged) return; // icons stay put during a drag
   const boxes = Object.values(cards).filter(k => k.open);
   const place = new Map(boxes.flatMap(k => [k.chips, k.open, k.saved]).map(el => [el, []]));
-  const seen = new Set(S.apps.map(a => a.exe)), busy = el => [...touching].some(t => el.contains(t));
+  const owns = {}, seen = new Set(S.apps.map(a => a.exe)), busy = el => [...touching].some(t => el.contains(t));
   for (const a of S.apps) {
     const k = tile(a), at = cards[a.channel || "none"];
     if (a.device) place.get(at.chips).push(k.chip); else k.chip.remove();
@@ -1012,6 +1100,8 @@ function renderApps() {
     if (a.device && !k.asked) k.icon(true); // its icon is known once it has run
     if (free(k.vol)) { setFill(k.vol, Math.round(a.app_volume * 100)); setText(k.pct, k.vol.value + "%"); }
     if (free(k.sel) && k.sel.value !== (a.channel || "")) k.sel.value = a.channel || "";
+    k.ownBox.hidden = !a.channel;
+    if (a.channel) { setOptions(k.own, owns[a.channel] ||= ownOptions(a.channel), a.profile ? a.profile.id : ""); k.ownEdit.hidden = !a.profile; }
   }
   for (const [box, list] of place) list.forEach((el, i) => {
     if (box.children[i] === el || busy(el)) return;
@@ -1102,6 +1192,10 @@ function renderTop() {
   setText($("version"), S.version || "");
   $("hkGrid").hidden = !(S.hotkeys && S.hotkeys.enabled); $("duckMore").hidden = !(S.ducking && S.ducking.enabled);
   if (free($("notifications"))) $("notifications").checked = !!S.notifications;
+  $("nightMore").hidden = !S.night.enabled;
+  if (free($("nightOn"))) $("nightOn").checked = S.night.enabled;
+  if (free($("nightHow"))) { $("nightHow").value = S.night.strength; setText($("nightOut"), S.night.strength + "%"); }
+  setText($("nightNote"), S.night.enabled && !S.eq.enabled ? "It needs presets and sound effects turned on." : "");
   if (S.ducking) {
     if (free($("duckOn"))) $("duckOn").checked = S.ducking.enabled;
     if (free($("duckGame"))) $("duckGame").checked = S.ducking.game;
@@ -1160,6 +1254,10 @@ const TRIALS = [
   { id: "impactNoise", title: "Click / bump reduction", how: "Turn on impact noise reduction in your mic profile; type on the keyboard during Mic test: clicks should be much quieter." },
   { id: "crashRecovery", title: "Crash recovery", how: "In PowerShell: Stop-Process -Name open-sonar (the mixer, not the watchdog). It should come back within a few seconds." },
   { id: "reboot", title: "After a reboot", how: "Restart Windows: open-sonar starts by itself and routing is still on." },
+  { id: "appPreset", title: "A preset per game", how: "Mixer › Game › Apps: give a game a preset of its own (lots of bass). Start it from its launcher, and press Alt+Tab: the sound stays, and another app in Game keeps the channel's." },
+  { id: "twoOutputs", title: "Two outputs at once", how: "Mixer › Media › Also play on: pick the TV. Play music, move Later by until the echo is gone, move Master, then turn the TV off: the headset goes on." },
+  { id: "walk", title: "Walking test sound", how: "Mixer › Game › Spatial audio › Hear it walk: the steps are where the dot is, and the sliders change them." },
+  { id: "nightMode", title: "Night mode", how: "Turn it on and play a film or a game: whispers get louder, explosions quieter, and pauses do not hiss.", on: () => S.night.enabled, set: v => act("PUT", "/api/v1/night", { enabled: v }) },
   { id: "longListen", title: "An hour of music", how: "Music through the EQ for about an hour: no clicks or drop-outs." },
 ];
 const tryEls = {};
@@ -2041,6 +2139,8 @@ function pressToFill(inp) {
   };
 }
 guard($("hkOn")).onchange = () => act("PUT", "/api/v1/hotkeys", { enabled: $("hkOn").checked });
+guard($("nightOn")).onchange = () => act("PUT", "/api/v1/night", { enabled: $("nightOn").checked });
+{ const send = throttled(v => act("PUT", "/api/v1/night", { strength: v })); guard($("nightHow")).oninput = () => { setText($("nightOut"), $("nightHow").value + "%"); send(+$("nightHow").value); }; }
 guard($("duckOn")).onchange = () => act("PUT", "/api/v1/ducking", { enabled: $("duckOn").checked });
 guard($("duckGame")).onchange = () => act("PUT", "/api/v1/ducking", { game: $("duckGame").checked });
 { const send = throttled(v => act("PUT", "/api/v1/ducking", { amountDb: v })); guard($("duckDb")).oninput = () => { setText($("duckDbOut"), `−${$("duckDb").value} dB`); send(+$("duckDb").value); }; }
@@ -2126,18 +2226,25 @@ function curveSvg(p, dots = "") {
 }
 
 // ---- EQ editor for one channel's selected profile ----
-let editing = null, editingId = null, band = 4; // channel, the profile the editor shows, and the point last used
-function closeEditor() { if (editing) setText(cards[editing].edit, "Edit EQ"); editing = editingId = null; $("eqEditor").innerHTML = ""; }
-async function openEditor(ch) {
-  const moved = editing !== ch, c = S.channels.find(x => x.id === ch);
-  editing = ch; editingId = c && c.profile ? c.profile.id : null;
-  if (!c || !c.profile) { $("eqEditor").innerHTML = ""; return; }
-  const p = await api("GET", `/api/v1/profiles/${ch}/${encodeURIComponent(c.profile.id)}`);
-  if (!p || editing !== ch || editingId !== p.id) return; // failed, or closed or switched meanwhile
-  const mine = p.source === "user";
+let editing = null, editingApp = null, editingId = null, band = 4; // channel, one app in it (else null), the profile the editor shows, and the point last used
+// The profile of a channel, or the one an app in it has for itself.
+const soundOf = (ch, exe) => ((exe ? S.apps.find(a => a.exe === exe && a.channel === ch) : S.channels.find(x => x.id === ch)) || {}).profile || null;
+// Everything that plays with this profile now, in words.
+const usersOf = (ch, id) => [...(soundOf(ch) || {}).id === id ? [`everything in ${cap(ch)} without a preset of its own`] : [], ...S.apps.filter(a => a.channel === ch && a.profile && a.profile.id === id).map(a => a.name)];
+function editButtons() { for (const id in cards) if (cards[id].edit) setText(cards[id].edit, id === editing && !editingApp ? "Done" : "Edit EQ"); for (const exe in tiles) setText(tiles[exe].ownEdit, exe === editingApp ? "Done" : "Edit"); }
+function closeEditor() { editing = editingApp = editingId = null; $("eqEditor").innerHTML = ""; editButtons(); }
+async function openEditor(ch, exe = null) {
+  const moved = editing !== ch || editingApp !== exe, now = soundOf(ch, exe), here = () => editing === ch && editingApp === exe;
+  if (exe && !now) return closeEditor(); // it sounds like its channel again
+  editing = ch; editingApp = exe; editingId = now ? now.id : null;
+  if (!now) { $("eqEditor").innerHTML = ""; return; }
+  const p = await api("GET", `/api/v1/profiles/${ch}/${encodeURIComponent(now.id)}`);
+  if (!p || !here() || editingId !== p.id) return; // failed, or closed or switched meanwhile
+  const mine = p.source === "user", app = exe && S.apps.find(a => a.exe === exe), users = usersOf(ch, p.id);
   cards[ch].eqslot.append($("eqEditor")); // in the details of the channel it belongs to
-  setText(cards[ch].edit, "Done");
+  editButtons();
   $("eqEditor").innerHTML = `
+    <div class="target">${app ? `Changes the sound of <b>${esc(app.name)}</b> only` : `Changes the sound of the <b>${cap(ch)}</b> channel`}${mine && users.length > 1 ? `<small>This preset is used by ${esc(users.join(", "))}: a change is heard in all of them.</small>` : ""}</div>
     <div class="top">
       <b style="flex:1" title="${esc(p.name)}">${esc(p.name)}</b>
       ${mine ? `<label><input type="checkbox" id="eqOn" ${p.enabled ? "checked" : ""}> On</label><button id="eqFlat" title="All points back to 0">Flat</button><button id="eqShare">Share</button><button id="eqName">Rename</button><button id="eqDel">Delete</button>`
@@ -2157,13 +2264,13 @@ async function openEditor(ch) {
     const copy = await api("POST", `/api/v1/profiles/${ch}`, { from: p.id, name });
     if (!copy) { copying = null; return null; }
     P[ch] = [...(P[ch] || []), { id: copy.id, name: copy.name, preset: false, source: "user" }];
-    if (editing === ch && editingId === p.id) editingId = copy.id; // keeps the sliders under the mouse while the channel changes to it
-    await cards[ch].choose(copy.id);
+    if (here() && editingId === p.id) editingId = copy.id; // keeps the sliders under the mouse while the channel changes to it
+    await (exe ? chooseFor(exe, copy.id) : cards[ch].choose(copy.id));
     return copy.id;
   })();
   const put = async body => { const id = await own(); if (id) await api("PUT", `/api/v1/profiles/${ch}/${encodeURIComponent(id)}`, body); return id; };
   // Let go of a slider: now show it as the user's own, with its buttons.
-  const settle = async body => { const id = await put(body); if (!mine && id && editing === ch && editingId === id) openEditor(ch); };
+  const settle = async body => { const id = await put(body); if (!mine && id && here() && editingId === id) openEditor(ch, exe); };
   // Extras: each control sends just its own field.
   document.querySelectorAll("#eqEditor [data-x]").forEach(el => {
     const k = el.dataset.x, part = el.dataset.part;
@@ -2220,9 +2327,9 @@ async function openEditor(ch) {
   over.onchange = () => settle({ gain: +over.value });
   $("eqShare").onclick = () => { const { id, channel, preset, source, ...rest } = p; shareCode({ kind: "preset", mic: ch === "mic", ...rest }, p.name); };
   if (!mine) return;
-  const again = async () => { P[ch] = null; await poll(); openEditor(ch); };
+  const again = async () => { P[ch] = null; await poll(); openEditor(ch, exe); };
   $("eqOn").onchange = () => put({ enabled: $("eqOn").checked });
-  $("eqFlat").onclick = async () => { await put({ gain: 0, eq: p.eq.map(() => ({ gain: 0 })) }); openEditor(ch); };
+  $("eqFlat").onclick = async () => { await put({ gain: 0, eq: p.eq.map(() => ({ gain: 0 })) }); openEditor(ch, exe); };
   $("eqName").onclick = async () => { const name = await ask("Rename this preset", { value: p.name, ok: "Rename" }); if (name && name !== p.name) { await put({ name }); again(); } };
   $("eqDel").onclick = async () => {
     if (!await ask(`Delete "${p.name}"?`, { ok: "Delete" })) return;
@@ -2243,7 +2350,7 @@ function extras(p) {
   if ("voiceClarity" in p) h += slider("voiceClarity", "Voice clarity", 0, 12, 0.5, p.voiceClarity, "", "# dB");
   if (p.smartVolume) h += toggle("smartVolume", "Smart volume", p.smartVolume.enabled) +
     `<label>keeps it <select data-x="smartVolume" data-part="loudness">${[["quiet", "low (late at night)"], ["balanced", "medium"], ["loud", "high"]].map(([v, n]) => `<option value="${v}" ${v === p.smartVolume.loudness ? "selected" : ""}>${n}</option>`).join("")}</select></label>` +
-    why("Turns quiet parts up and loud parts down over a few seconds, so everything ends up about as loud. Good for films and music. In shooters leave it off: it hides how far away a sound is.");
+    why("Turns quiet parts up and loud parts down over a few seconds, so everything ends up about as loud. Good for films and music. In shooters leave it off: it hides how far away a sound is." + (S.night.enabled ? " <b>Night mode is on and does this instead.</b>" : ""));
   if (p.noiseCancelling) h += toggle("noiseCancelling", "Noise cancelling", p.noiseCancelling.enabled) + slider("noiseCancelling", "", 0, 1, 0.05, p.noiseCancelling.value, "value", "#") + why("Takes steady noise out of the voices: fans, hum, hiss. Too high makes voices thin.");
   if (p.noiseReduction) h += toggle("noiseReduction", "Noise reduction", p.noiseReduction.enabled);
   if (p.impactNoiseReduction) h += toggle("impactNoiseReduction", "Click / bump reduction", p.impactNoiseReduction.enabled);

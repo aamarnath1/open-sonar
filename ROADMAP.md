@@ -22,7 +22,7 @@ guess. **Missing yours? [Open an issue](https://github.com/aamarnath1/open-sonar
 | Settings that stay after an update | Have |
 | An exact battery level, on screen too | Have |
 | Control from a Stream Deck or by hotkey | Part: hotkeys and an HTTP API. A Stream Deck plugin: planned |
-| Changing the sound per game by itself | Planned |
+| Changing the sound per game by itself | Have |
 | A richer keyboard screen | Have |
 | On-screen colors that match the keys | Planned: a color calibration |
 | A macro recorder that works | Planned, phase 4 |
@@ -42,7 +42,7 @@ Tried so far on one PC with a USB headset, monitors and a TV.
 - [ ] HDMI: do not cut the first moment of a sound.
 - [ ] Find a device again after a driver update gave it a new id.
 - [ ] Several outputs in order of preference.
-- [ ] Two outputs at once for a channel (headset and TV).
+- [x] Two outputs at once for a channel (headset and TV), each with its own volume, mute and delay.
 
 ## Spatial audio
 
@@ -52,9 +52,9 @@ Tried so far on one PC with a USB headset, monitors and a TV.
       keep their sound, and with 7.1 what is behind you sounds a little duller than what is in front.
 - [ ] Measured heads (HRTF). The [SADIE II](https://www.york.ac.uk/sadie-project/database.html) set has a license that fits.
 - [ ] A version for speakers; it is for headphones today.
-- [ ] A test sound that walks around you.
-- [ ] A left/right balance, and mono for one ear.
-- [ ] Night mode: quiet sounds up, loud ones down.
+- [x] A test sound that walks around you, with a dot on the map.
+- [x] A left/right balance, and mono for one ear.
+- [x] Night mode: quiet sounds up, loud ones down.
 - [ ] Headphone corrections from AutoEq.
 
 ## More devices
@@ -164,7 +164,7 @@ From a look at what other apps do and what their users ask for (2026-12-30).
 Sound:
 - [x] Drag the EQ curve instead of ten sliders, with plain names (rumble, warmth, voices, footsteps, sparkle).
 - [ ] Hold to hear the original, at the same loudness.
-- [ ] A sound per game that switches by itself, like keyboard profiles do.
+- [x] A preset per game, whether or not it is in front.
 - [ ] A light when a sound is turned down to avoid clipping.
 - [ ] Import headphone corrections in AutoEq's text format.
 - [ ] Record and replay five seconds of the mic, before and after.

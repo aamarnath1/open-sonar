@@ -84,6 +84,8 @@ Everything the mixer page shows. Poll every 1-2 s.
   - `playing` (added 2026-12-30): a stream is running right now.
   - `volume` / `muted`: the app's actual Windows session values (after open-sonar's math).
   - `app_volume`: the user's per-app level inside its channel.
+  - `profile` (added 2026-12-31): `{id, name}` of the sound profile the app has for itself, else `null`: it sounds like
+    its channel.
   - `remembered` (added 2026-12-30): the user placed the app or set its volume. `false` = it only joined
     the channel for new apps; clients can leave those out once they are closed.
 - `headset`: `null` when no Nova 7 dongle is plugged in.
@@ -162,10 +164,24 @@ A setup is a saved device for each channel; applying one switches every channel 
 Body: any of `{"volume": 0.5, "muted": true, "device": "<id>" | null, "fallback": "<id>" | null}`, and for game, chat,
 media and aux (added 2026-12-30) `"boost"` (0-12 dB above 100%), `"spatial"` (bool), `"width"` (0-100, focused to immersive) and `"distance"` (0-100, close to
 far; added 2026-12-31). These work while EQ is on. Spatial on Game also takes real 7.1 where the silent device is set to it (`PUT /api/v1/surround`).
+`"balance"` (-100 left to 100 right, 0 = middle) and `"mono"` (bool), added 2026-12-31 for the same channels: balance only makes a
+side quieter. While `mono` is true, `spatial` has no effect.
 `device` and `fallback` are not allowed on `master`. Replies with the full state.
+
+Two outputs at once (added 2026-12-31), for game, chat, media and aux: `"second": "<output id>" | null` also plays the channel
+there, and `"outs": [{"volume": 0-1, "muted": bool, "delay": 0-500}, {...}]` is what `device` and `second` have for themselves;
+fields left out stay as they are. Both are in `channels[]` of the state. It needs a real `device` (not `null`) and the EQ
+on. While one of the two is missing the other goes on without a break, and `activeDevice` is the one that plays.
 
 Mic mute = `PUT /api/v1/channels/mic {"muted": true}`. This mutes the Windows mic device. The
 headset's own mute button is reported as `headset.micMuted`; the button can't be set from the PC.
+
+### `POST /api/v1/walk` (added 2026-12-31)
+
+`{"channel": "game" | "chat" | "media" | "aux" | null}`: footsteps that walk around you, with that channel's preset, effects,
+volume, mute and device. Ask again every second: without that they stop after 2.5 s; `null` stops them at once. Replies with
+`{"at": 0-1, "seconds": 12, "around": bool}`: how far into a lap what is heard now is. `around`: clockwise from the front
+at `at` x 360 degrees (7.1); else stereo, between the left and the right speaker at sin(`at` x 2 pi).
 
 ### `PUT /api/v1/channels/{id}/device-profile` (stable, added 2026-12-21)
 
@@ -206,6 +222,9 @@ Body: any of:
 - `"channel": "game" | "chat" | "media" | "aux" | null` (`null` = remove from its
   channel; it then also stays out of the channel for new apps)
 - `"volume": 0.0-1.0` (per-app level inside the channel; 1.0 = follow the channel)
+- `"profile": "<profile id>" | null` (added 2026-12-31): a sound profile for this app alone, one of its channel's; 404 for
+  any other. It comes before the one for the device and the channel's own, and is forgotten when the app moves to another
+  channel or the profile is deleted.
 
 A key left out is left unchanged. Replies with the full state. Final session volume = `volume` ×
 channel × master × ChatMix (master is left out on the default output, where Windows applies it; ChatMix is applied only when the channel plays straight to a real
@@ -392,6 +411,12 @@ State has `notifications: bool`. Body `{"enabled": bool}`. Tray notifications: h
 (playing on its fallback) and back, and hotkey actions (mic mute, output switch). At most one per
 kind every 30 s. Replies with the full state.
 
+### `PUT /api/v1/night` (added 2026-12-31)
+
+`{"enabled": bool, "strength": 0-100}`, either field. Night mode: in every output channel quiet sounds go up and loud ones
+down at once, each app by itself. It replaces a profile's `smartVolume` while it is on and needs the EQ on. Replies with the full
+state, which has `night` with the same fields.
+
 ### `PUT /api/v1/ducking` (stable, added 2026-12-21)
 
 State has `ducking: {"enabled", "amountDb", "threshold", "game", "active"}`. While an app in the
@@ -438,7 +463,7 @@ CPU (1.5 s sample) / RAM. `open-sonar-cli doctor` prints the same in a terminal.
 The page's "Try it" checklist. State has `trials: {id: {"result": "works"|"problem"|"", "note": "...", "at": "2026-12-21 15:55:44.979"}}`.
 Body `{"result": ..., "note"?: "..."}`. Ids used by the page: micTest, hearMyself, ducking,
 hotkeys, notifications, fallback, devicePin, headsetSettings, onboardEq, mirrorMute, defaults,
-surround, impactNoise, crashRecovery, reboot, longListen. Replies with the full state.
+surround, impactNoise, crashRecovery, reboot, longListen, appPreset, twoOutputs, walk, nightMode. Replies with the full state.
 
 ### `PUT /api/v1/mirror-headset-mute` (stable, added 2026-12-21)
 
