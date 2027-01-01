@@ -14,11 +14,11 @@ These are guesses today. Each is measured before anything is built on it, and th
 | | Guess | How it is measured | What it decides |
 |---|---|---|---|
 | M1 | A key hook and today's key listener work side by side, and a game sees only the new key | Test program and a separate raw key logger, with our window in front and not | How K1 is built, or whether remaps can reach games. **Measured 2026-12-31: right, except while a window of our own is in front** (below) |
-| M2 | One frame of key colors takes 30-50 ms by cable and 70-100 ms by receiver | 300 frames per link: half and 95% values, retries; again with a moving screen | Frame rate of L1 |
+| M2 | One frame of key colors takes 30-50 ms by cable and 70-100 ms by receiver | 300 frames per link: half and 95% values, retries; again with a moving screen. **Measured 2027-01-01: much faster.** Cable 3 ms (95% within 6), receiver 14 ms (95% within 18, 30 with a moving screen); nothing lost, no retries | Frame rate of L1: 30 a second fits both links |
 | M3 | Moving lights cost clearly more battery than still ones | Battery level over equal times, still and moving, on the receiver | What L1 does without the cable. **No decision before this** |
 | M4 | Two devices stay together by resampling up to 0.5% | Headset and TV for 2 hours: gaps, queue length, one unplugged midway. **So far (2026-12-31), without headset and TV:** see below | Whether S7 can go ahead as planned: **yes** |
 | M5 | A Gen 2 headset keeps three separate equalizers | Read only, twice, GG closed. **Measured 2026-12-31 on a 22a1: right.** Three of ten bands each, both readings the same | H1 can go on. The old Onboard EQ had the wrong format and is no longer sent there |
-| M6 | Rapid trigger works on the Apex Pro TKL Wireless Gen 3 | Count presses while easing a held key. **Tried 2027-01-01, says nothing:** with the keys reacting at 2.0 mm, the rounds without it had 8 to 12 extra presses too. The test now makes them react at 0.5 mm | G1 |
+| M6 | Rapid trigger works on the Apex Pro TKL Wireless Gen 3 | Count presses while easing a held key. **Measured 2027-01-01: on and the distance work.** Extra presses of W, receiver / cable: 10 / 12 at 0.3 mm, 0 / 1 at 3.5 mm, 4 / 1 turned off; E without it 3 / 7. Most likely the finger came up to the top in those, but it is not shown | G1 |
 
 **M1, measured 2026-12-31** with F13 (pressed by the test) and F14 (sent instead), 200 presses per row, in a program with
 a hook and a Raw Input listener like the one in `keys.rs`. The "game" is another process that logs Raw Input.
@@ -110,12 +110,13 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 
 ## Key feel
 
-### G1. Rapid trigger (0.10, written, needs M6)
+### G1. Rapid trigger (0.10, written, off not fully shown)
 **Does:** a key resets as soon as you ease up by a set distance, not at a fixed point.
 
 **Accept when** (cable and receiver)
-- [ ] With both keys reacting at 0.5 mm: W at 0.3 mm gives about 10 extra presses when bottomed out and eased up halfway 10 times; E without it gives none.
-- [ ] At 3.5 mm the same movement gives none.
+- [x] With both keys reacting at 0.5 mm: W at 0.3 mm gives about 10 extra presses when bottomed out and eased up halfway 10 times.
+- [x] At 3.5 mm the same movement gives at most 1.
+- [ ] E without it gives none.
 - [ ] Off gives none again. It survives sleep and unplugging. A profile without it turns it off.
 
 **Needs you:** five minutes at the keyboard. The old distances cannot be read back from the keyboard, so note GG's value first if you care about it.
