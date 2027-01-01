@@ -110,12 +110,15 @@ pub struct Eq {
     impact: Option<Impact>,
     spatial: Option<Spatial>,
     boost: f32,
+    mono: bool,
+    /// How much of left and right is left: balance only takes away.
+    sides: [f32; 2],
 }
 
 impl Eq {
     pub fn new(bands: &[Band], gain_db: f32, rate: f32, channels: usize) -> Eq {
         let stages = bands.iter().filter(|b| b.enabled && (b.gain != 0.0 || matches!(b.filter, Filter::LowPass | Filter::HighPass))).map(|b| Biquad::new(b, rate, channels)).collect();
-        Eq { gain: 10f32.powf(gain_db / 20.0), stages, channels, agc: None, denoise: None, gate: None, impact: None, spatial: None, boost: 1.0 }
+        Eq { gain: 10f32.powf(gain_db / 20.0), stages, channels, agc: None, denoise: None, gate: None, impact: None, spatial: None, boost: 1.0, mono: false, sides: [1.0; 2] }
     }
 
     /// Add voice noise suppression (RNNoise) first in the chain; `amount` 0..1 mixes it in.
@@ -155,6 +158,17 @@ impl Eq {
                 }
             }
         }
+        // What follows the loudness goes on from where it is: an edit is not a jump in volume.
+        if let (Some(new), Some(old)) = (&mut self.agc, &old.agc) {
+            (new.gain, new.power) = (old.gain, old.power);
+        }
+        if let (Some(new), Some(old)) = (&mut self.gate, &old.gate) {
+            (new.gain, new.env, new.held) = (old.gain, old.env, old.held);
+        }
+        if let (Some(new), Some(old)) = (&mut self.impact, &old.impact) {
+            (new.fast, new.slow, new.gain, new.held) = (old.fast, old.slow, old.gain, old.held);
+            new.delay.clone_from(&old.delay);
+        }
         let mut before = samples.to_vec();
         old.process(&mut before);
         self.process(samples);
@@ -163,6 +177,13 @@ impl Eq {
             let t = (i + 1) as f32 / n;
             *new = old + (*new - old) * t;
         }
+    }
+
+    /// Both sides the same, and a balance from -100 (only left) to 100 (only right); stereo only.
+    pub fn with_sides(mut self, mono: bool, balance: i8) -> Eq {
+        let b = balance.clamp(-100, 100) as f32 / 100.0;
+        (self.mono, self.sides) = (mono, [1.0 - b.max(0.0), 1.0 + b.min(0.0)]);
+        self
     }
 
     /// Louder by `db` at the end; the limiter after it catches the peaks.
@@ -204,6 +225,15 @@ impl Eq {
         }
         if self.boost != 1.0 {
             samples.iter_mut().for_each(|x| *x *= self.boost);
+        }
+        if self.mono || self.sides != [1.0; 2] {
+            for f in samples.chunks_exact_mut(2) {
+                if self.mono {
+                    let m = (f[0] + f[1]) * 0.5;
+                    (f[0], f[1]) = (m, m);
+                }
+                (f[0], f[1]) = (f[0] * self.sides[0], f[1] * self.sides[1]);
+            }
         }
     }
 }
@@ -745,6 +775,38 @@ mod tests {
             let jump = all.windows(3).skip(90_000).fold(0f32, |m, w| m.max((w[2] - w[0]).abs()));
             assert!(jump < steepest * 1.5, "{from} to {to}: {jump} against {steepest}");
         }
+    }
+
+    #[test]
+    fn balance_only_takes_away_and_mono_is_the_same_in_both_ears() {
+        let sound: Vec<f32> = (0..9600).map(|i| ((i * 7919 % 1000) as f32 / 1000.0 - 0.5) * 1.9).collect();
+        let run = |mono: bool, balance: i8| { let mut x = sound.clone(); Eq::new(&[], 0.0, 48_000.0, 2).with_sides(mono, balance).process(&mut x); x };
+        assert_eq!(run(false, 0), sound, "the middle changes nothing");
+        for b in (-100i32..=100).step_by(10) {
+            let x = run(false, b as i8);
+            assert!(x.iter().zip(&sound).all(|(a, b)| a.abs() <= b.abs()), "{b}: never louder");
+            let (quiet, kept) = if b > 0 { (0, 1) } else { (1, 0) };
+            assert!(x.iter().zip(&sound).skip(kept).step_by(2).all(|(a, b)| a == b), "{b}: the other side stays");
+            assert!(x.iter().zip(&sound).skip(quiet).step_by(2).all(|(a, s)| (a - s * (1.0 - b.abs() as f32 / 100.0)).abs() < 1e-5), "{b}");
+        }
+        let m = run(true, 0);
+        assert!(m.chunks(2).zip(sound.chunks(2)).all(|(m, s)| m[0] == m[1] && (m[0] - (s[0] + s[1]) / 2.0).abs() < 1e-6));
+    }
+
+    #[test]
+    fn an_edit_is_no_jump_in_loudness() {
+        // Quiet sound that smart volume has brought up, and one band is moved a little.
+        let tone = |from: usize, n: usize| (from..from + n).flat_map(|i| [0.02 * (2.0 * PI * 440.0 * i as f32 / 48_000.0).sin(); 2]).collect::<Vec<f32>>();
+        let eq = |gain: f32| Eq::new(&[band(Filter::Peaking, 8000.0, gain)], 0.0, 48_000.0, 2).with_agc(-18.0, 48_000.0);
+        let (mut old, mut new) = (eq(1.0), eq(1.5));
+        let mut a = tone(0, 48_000 * 15);
+        old.process(&mut a);
+        let (mut b, mut c) = (tone(48_000 * 15, 480), tone(48_000 * 15 + 480, 4800));
+        new.take_over(old, &mut b);
+        new.process(&mut c);
+        let rms = |x: &[f32]| 10.0 * (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).log10();
+        let jump = rms(&c) - rms(&a[a.len() - 9600..]);
+        assert!(jump.abs() < 0.3, "{jump} dB");
     }
 
     #[test]

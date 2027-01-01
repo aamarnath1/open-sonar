@@ -426,7 +426,7 @@ impl Engine {
             let st = crate::lock(&self.state);
             (st.headset.clone(), channel_eqs(&cfg, &st.profiles), app_eqs(&cfg, &st.profiles))
         };
-        let eq_on = |exe: &str, ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), own_eqs.contains_key(exe) || profiles.contains_key(ch) || !both[ch].is_empty() || c.spatial || c.boost > 0.0, c, &out_names);
+        let eq_on = |exe: &str, ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), own_eqs.contains_key(exe) || profiles.contains_key(ch) || !both[ch].is_empty() || c.has_effects(), c, &out_names);
         if render.iter().any(|s| !self.parents.contains_key(&s.pid)) {
             self.parents = audio::parents();
         }
@@ -571,7 +571,7 @@ impl Engine {
         }
         // Virtual 7.1 for Game: only when the silent device really takes 8 channels.
         let sink_channels = if cfg.surround { sink.as_deref().and_then(|id| audio::mix_channels(&self.e, id)) } else { None };
-        let surround = |ch: &Option<(String, String)>| cfg.surround && sink_channels == Some(8) && ch.as_ref().is_some_and(|(ch, _)| ch == "game");
+        let surround = |ch: &Option<(String, String)>| cfg.surround && !cfg.channels["game"].mono && sink_channels == Some(8) && ch.as_ref().is_some_and(|(ch, _)| ch == "game");
         let outs = |ch: &Option<(String, String)>| -> Option<Vec<crate::pipe::Out>> {
             let list = both.get(&ch.as_ref()?.0).filter(|l| !l.is_empty())?;
             Some(list.iter().map(|(d, o)| crate::pipe::Out { device: d.clone(), gain: if o.muted { 0.0 } else { o.volume * master(Some(d)) }, delay: o.delay as usize * crate::loopback::RATE as usize / 1000 }).collect())
@@ -585,12 +585,12 @@ impl Engine {
             let profile = ch.as_ref().and_then(|(ch, exe)| own_eqs.get(exe).or_else(|| profiles.get(ch)));
             let key = ch.as_ref().map(|_| {
                 let p = profile.map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
-                format!("{p}|{}|{}|{}", c.boost, if c.spatial { c.width as i32 } else { -1 }, c.distance)
+                format!("{p}|{}|{}|{}|{}|{}", c.boost, if c.in_space() { c.width as i32 } else { -1 }, c.distance, c.balance, c.mono)
             }).unwrap_or_default();
             let eq = || {
-                let eq = profile.map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost);
+                let eq = profile.map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost).with_sides(c.mono, c.balance);
                 // 7.1 is mixed for headphones already: it only gets the room.
-                if c.spatial { eq.with_spatial(c.width as f32 / 100.0, c.distance as f32 / 100.0, surround(&ch), crate::loopback::RATE as f32) } else { eq }
+                if c.in_space() { eq.with_spatial(c.width as f32 / 100.0, c.distance as f32 / 100.0, surround(&ch), crate::loopback::RATE as f32) } else { eq }
             };
             let outs = outs(&ch);
             if let (Some(p), Some(outs)) = (self.pipes.get(&pid), &outs) {

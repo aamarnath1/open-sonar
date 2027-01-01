@@ -53,7 +53,7 @@ Tried so far on one PC with a USB headset, monitors and a TV.
 - [ ] Measured heads (HRTF). The [SADIE II](https://www.york.ac.uk/sadie-project/database.html) set has a license that fits.
 - [ ] A version for speakers; it is for headphones today.
 - [ ] A test sound that walks around you.
-- [ ] A left/right balance, and mono for one ear.
+- [x] A left/right balance, and mono for one ear.
 - [ ] Night mode: quiet sounds up, loud ones down.
 - [ ] Headphone corrections from AutoEq.
 

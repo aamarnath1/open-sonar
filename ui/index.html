@@ -703,7 +703,9 @@ function details(c, k, { out, mic, none, who }) {
       <div class="room"><svg class="map" role="img" aria-label="You in the middle, the speakers around you. The sliders below do the same as dragging a speaker."></svg>
       <label class="extra"><b class="wideName">Focus to immersive</b><input type="range" class="wide" min="0" max="100" step="5" aria-label="From focused to immersive"><span class="wideOut"></span></label>
       <label class="extra"><b>Close to far</b><input type="range" class="dist" min="0" max="100" step="5" aria-label="From close to far away"><span class="distOut"></span></label></div>
-      <label class="extra" title="Louder than 100%. Loud peaks are held back, so it does not crackle."><b>Volume boost</b><input type="range" class="boost" min="0" max="12" step="1" aria-label="Volume boost in dB"><span class="boostOut"></span></label><span class="note spatNote"></span>` : ""}
+      <label class="extra" title="Louder than 100%. Loud peaks are held back, so it does not crackle."><b>Volume boost</b><input type="range" class="boost" min="0" max="12" step="1" aria-label="Volume boost in dB"><span class="boostOut"></span></label><span class="note spatNote"></span>
+      <label class="extra" title="Turns the other side down. Nothing gets louder."><b>Balance</b><input type="range" class="bal" min="-100" max="100" step="5" aria-label="Balance between left and right"><span class="balOut"></span></label>
+      <label class="extra" title="For listening with one ear: nothing is only on the other side"><b>Mono</b><span></span><span><input type="checkbox" class="tg small mono"></span></label><span class="note monoNote"></span>` : ""}
     ${mic ? `<h4>How you sound</h4><div class="line"><button class="micTest" title="Shows your mic next to what apps hear">Test mic</button>
       <label title="Plays your mic the way others hear it, on the Chat channel's device"><input type="checkbox" class="monOn"> Hear myself</label><input type="range" class="monLevel" min="0" max="100" style="width:90px" aria-label="How loud you hear yourself"></div>
       <div class="mt" hidden><div>Your mic <div class="lv"><i id="mtRaw"></i></div></div><div>What apps hear <div class="lv"><i id="mtOut"></i></div></div></div>
@@ -765,6 +767,11 @@ function details(c, k, { out, mic, none, who }) {
       };
       k.map.onpointerup = k.map.onpointercancel = () => { k.held = false; k.map.onpointermove = k.map.onpointerup = k.map.onpointercancel = null; };
     };
+    Object.assign(k, { bal: guard(q(".bal")), balOut: q(".balOut"), mono: guard(q(".mono")), monoNote: q(".monoNote") });
+    const balance = throttled(v => put({ balance: v }));
+    k.bal.oninput = () => { setText(k.balOut, sideName(+k.bal.value)); balance(+k.bal.value); };
+    k.bal.ondblclick = () => { k.bal.value = 0; k.bal.oninput(); };
+    k.mono.onchange = () => put({ mono: k.mono.checked });
     guard(k.boost).oninput = () => { setText(k.boostOut, `+${k.boost.value} dB`); boost(+k.boost.value); };
   }
   k.edit.onclick = () => editing === c.id && !editingApp ? closeEditor() : openEditor(c.id);
@@ -777,6 +784,7 @@ function details(c, k, { out, mic, none, who }) {
     mt.onclick = () => { micTest = !micTest; mt.classList.toggle("on", micTest); setText(mt, micTest ? "Stop test" : "Test mic"); q(".mt").hidden = !micTest; };
   }
 }
+const sideName = v => v ? `${v < 0 ? "left" : "right"} ${Math.abs(v)}` : "middle";
 const wideName = v => v < 25 ? "focus" : v < 60 ? "natural" : v < 85 ? "wide" : "immersive";
 const distName = v => v < 15 ? "close" : v < 45 ? "nearby" : v < 80 ? "far" : "very far";
 // Ready-made places: name, width, distance.
@@ -886,12 +894,17 @@ function renderChannels() {
     if (free(k.pin)) k.pin.checked = !!c.deviceProfiles[c.activeDevice || "default"];
     setText(k.pin.nextElementSibling, `Always use this preset on ${activeName}`);
     if (k.spat) {
-      if (free(k.spat)) k.spat.checked = c.spatial;
-      k.room.hidden = !c.spatial;
+      const spatial = c.spatial && !c.mono;
+      if (free(k.spat)) k.spat.checked = spatial;
+      k.spat.disabled = c.mono; for (const b of k.moods.children) b.disabled = c.mono;
+      if (free(k.mono)) k.mono.checked = c.mono;
+      if (free(k.bal)) { k.bal.value = c.balance; setText(k.balOut, sideName(c.balance)); }
+      setText(k.monoNote, c.mono ? "Both ears hear the same, so Spatial audio is off for this channel while Mono is on." : "");
+      k.room.hidden = !spatial;
       if (free(k.wide) && free(k.dist) && !k.held) { k.wide.value = c.width; k.dist.value = c.distance; drawRoom(c.id, k, c.width, c.distance); }
       const a = active && active.about || S.outputs.filter(d => d.id === S.windowsDefaults.output).map(d => d.about)[0];
       setText(k.about, a ? [aboutDevice(a), a.bits + " bit", a.rate / 1000 + " kHz", a.channels > 2 ? a.channels + " channels" : ""].filter(Boolean).join(" · ") : "");
-      setText(k.odd, oddDevice(a, c.spatial));
+      setText(k.odd, oddDevice(a, spatial));
       const nameOf = id => { const d = S.outputs.find(d => d.id === id); return d ? shortName(d.name) : "a device that is missing"; }, twice = !!(c.second && c.device && c.second !== c.device);
       k.also.disabled = !c.device && !c.second;
       setOptions(k.also, `<option value="">Nothing else</option>` + S.outputs.filter(d => (!d.internal && d.id !== c.device) || d.id === c.second).map(d => `<option value="${esc(d.id)}">${esc(shortName(d.name))}</option>`).join("") + (c.second && !S.outputs.some(d => d.id === c.second) ? `<option value="${esc(c.second)}">Missing device</option>` : ""), c.second);
@@ -905,7 +918,7 @@ function renderChannels() {
       });
       setText(k.twoNote, !c.device ? (c.second ? "Choose a device above, not “Windows default”: only then can a second one play along." : "") : c.second && !S.eq.enabled ? "The second output needs presets and sound effects turned on." : !twice ? "" : !S.outputs.some(d => d.id === c.second) ? "The second device is missing. It joins in again when it is back." : "Both in one room and you hear an echo? Make the one you hear first later until they match. open-sonar cannot know how late a TV is.");
       if (free(k.boost)) { k.boost.value = c.boost; setText(k.boostOut, c.boost ? `+${Math.round(c.boost)} dB` : "off"); }
-      setText(k.spatNote, !c.spatial ? "" : a && a.kind !== "headphones" ? "Spatial audio is made for headphones. If you listen on speakers here, leave it off." : c.id === "game" && S.surround.sinkChannels !== 8 ? "Does the game have its own 3D sound (HRTF), like CS2 or Valorant? Use that and leave this off: two at once blur where sounds come from. This game sound is stereo now, so nothing can come from behind. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
+      setText(k.spatNote, !spatial ? "" : a && a.kind !== "headphones" ? "Spatial audio is made for headphones. If you listen on speakers here, leave it off." : c.id === "game" && S.surround.sinkChannels !== 8 ? "Does the game have its own 3D sound (HRTF), like CS2 or Valorant? Use that and leave this off: two at once blur where sounds come from. This game sound is stereo now, so nothing can come from behind. For real 7.1, set Steam Streaming Speakers to 7.1 in Windows: Sound settings › More sound settings › Playback › Configure." : "");
     }
     if (!mic) continue;
     if (S.monitor) { if (free(k.monOn)) k.monOn.checked = S.monitor.enabled; setRange(k.monLevel, Math.round(S.monitor.level * 100)); }

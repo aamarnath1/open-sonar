@@ -68,6 +68,8 @@ an icon and a name for each of your devices.
   Use that and leave Spatial audio off: two at once blur where sounds come from.
 - **Smart volume** (Edit EQ) turns quiet parts up and loud parts down over a few seconds. Low, medium and high is how loud
   it all ends up. Leave it off in shooters: it hides how far away a sound is.
+- **Balance** makes one side quieter, never the other one louder. Double-click puts it back in the middle.
+- **Mono** plays the same in both ears, for listening with one. Spatial audio is off for that channel meanwhile.
 - **Volume boost** goes above 100%. Loud peaks are held back so that it does not crackle.
 - Presets and sound effects can be turned off for all channels: Settings › **Presets and sound effects**. While they are on, the
   apps play through open-sonar, which adds about 40-50 ms. Apps join the next time they start playing.

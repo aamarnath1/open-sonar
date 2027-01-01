@@ -42,12 +42,30 @@ pub struct Channel {
     /// Spatial audio: from close to the ears (0) to far away in a big room (100).
     #[serde(default)]
     pub distance: u8,
+    /// -100 (only left) to 100 (only right). The other side gets quieter, neither gets louder.
+    #[serde(default)]
+    pub balance: i8,
+    /// The same in both ears. Spatial audio is off meanwhile.
+    #[serde(default)]
+    pub mono: bool,
     /// Another device that plays the same at the same time (not for the mic).
     #[serde(default)]
     pub second: Option<String>,
     /// Only used with a second device: what `device` and `second` have for themselves.
     #[serde(default)]
     pub outs: [OutConfig; 2],
+}
+
+impl Channel {
+    /// Spatial audio as it is heard: mono leaves nothing of it.
+    pub fn in_space(&self) -> bool {
+        self.spatial && !self.mono
+    }
+
+    /// Whether anything but the profile changes the sound, so it has to go through open-sonar.
+    pub fn has_effects(&self) -> bool {
+        self.in_space() || self.boost > 0.0 || self.mono || self.balance != 0
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -71,7 +89,7 @@ fn default_width() -> u8 {
 
 impl Default for Channel {
     fn default() -> Self {
-        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width(), distance: 0, second: None, outs: Default::default() }
+        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width(), distance: 0, balance: 0, mono: false, second: None, outs: Default::default() }
     }
 }
 

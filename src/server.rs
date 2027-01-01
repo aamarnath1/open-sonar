@@ -1006,8 +1006,8 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
         if let Some(m) = change.get("muted").and_then(Value::as_bool) {
             c.muted = m;
         }
-        if ["boost", "spatial", "width", "distance"].iter().any(|k| change.get(k).is_some()) && !OUTPUT_CHANNELS.contains(&ch) {
-            return Err(bad("boost and spatial are for game, chat, media and aux"));
+        if ["boost", "spatial", "width", "distance", "balance", "mono"].iter().any(|k| change.get(k).is_some()) && !OUTPUT_CHANNELS.contains(&ch) {
+            return Err(bad("boost, spatial, balance and mono are for game, chat, media and aux"));
         }
         if let Some(v) = change.get("boost").and_then(Value::as_f64) {
             c.boost = (v as f32).clamp(0.0, 12.0);
@@ -1020,6 +1020,12 @@ fn set_channel(state: &State, tx: &Sender<Cmd>, ch: &str, change: &Value) -> Res
         }
         if let Some(v) = change.get("distance").and_then(Value::as_u64) {
             c.distance = v.min(100) as u8;
+        }
+        if let Some(v) = change.get("balance").and_then(Value::as_f64) {
+            c.balance = v.clamp(-100.0, 100.0) as i8;
+        }
+        if let Some(v) = change.get("mono").and_then(Value::as_bool) {
+            c.mono = v;
         }
         for (key, slot) in [("device", &mut c.device), ("fallback", &mut c.fallback)] {
             let Some(d) = change.get(key) else { continue };
@@ -1221,7 +1227,7 @@ fn state_json(state: &State) -> Value {
         let profile = c.effective_profile(ch, active.as_ref()).and_then(|id| st.profiles.iter().find(|p| p.channel == *ch && &p.id == id));
         json!({
             "id": ch, "label": config::label(ch), "volume": x.volume, "muted": x.muted, "device": x.device,
-            "boost": x.boost, "spatial": x.spatial, "width": x.width, "distance": x.distance,
+            "boost": x.boost, "spatial": x.spatial, "width": x.width, "distance": x.distance, "balance": x.balance, "mono": x.mono,
             "second": x.second, "outs": x.outs,
             "fallback": x.fallback, "deviceMissing": missing, "activeDevice": active,
             "deviceProfiles": c.device_profiles.get(*ch).cloned().unwrap_or_default(),
@@ -1411,7 +1417,7 @@ mod tests {
         let ids: Vec<&str> = v["channels"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["master", "game", "chat", "media", "aux", "mic"]);
         assert_eq!(keys(&v["channels"][0]), set(&["id", "label", "volume", "muted"]));
-        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "boost", "spatial", "width", "distance", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile", "second", "outs"]));
+        assert_eq!(keys(&v["channels"][1]), set(&["id", "label", "volume", "muted", "boost", "spatial", "width", "distance", "device", "fallback", "deviceMissing", "activeDevice", "deviceProfiles", "profile", "second", "outs", "balance", "mono"]));
         assert_eq!(keys(&v["outputs"][0]), set(&["id", "name", "internal", "about"]));
         assert_eq!(call(&s, Method::Get, "/api/v1/headset", ""), (200, Value::Null));
         assert_eq!(call(&s, Method::Get, "/api/v1/levels", "").0, 500, "no audio in tests");
@@ -1467,6 +1473,11 @@ mod tests {
         assert_eq!((&game()["boost"], &game()["spatial"], &game()["width"], &game()["distance"]), (&json!(12.0), &json!(true), &json!(80), &json!(100)));
         assert!(crate::lock(&s).config.surround, "Game takes 7.1 where it can");
         assert_eq!(call(&s, Method::Put, "/api/v1/channels/mic", r#"{"boost": 3}"#).0, 400);
+        assert_eq!(call(&s, Method::Put, "/api/v1/channels/mic", r#"{"mono": true}"#).0, 400);
+        assert_eq!(call(&s, Method::Put, "/api/v1/channels/game", r#"{"balance": -250, "mono": true}"#).0, 200);
+        assert_eq!((&game()["balance"], &game()["mono"], &game()["spatial"]), (&json!(-100), &json!(true), &json!(true)), "spatial comes back with stereo");
+        let c = crate::lock(&s).config.channels["game"].clone();
+        assert!(c.has_effects() && !c.in_space());
         let look = |body: &str| call(&s, Method::Put, "/api/v1/device-looks", body);
         let (code, v) = look(r#"{"device": "Headphones (7- Arctis Nova 7)", "look": {"icon": "headset", "name": "My cans"}}"#);
         assert_eq!((code, &v["deviceLooks"]), (200, &json!({ "Headphones (Arctis Nova 7)": { "icon": "headset", "name": "My cans" } })));
