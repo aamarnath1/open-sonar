@@ -390,9 +390,10 @@ setLook(); prefersLight.onchange = setLook;
         <button id="hsMicEq" title="Presets, EQ, noise reduction and noise gate, on the Mixer page">Voice preset and noise reduction…</button></section>
       <section><h4>Sound</h4>
         <label title="Keeps sudden loud sounds down"><input type="checkbox" data-hs="volumeLimiter"> Volume limiter</label>
-        <div class="line" id="hsEq"><span>Onboard EQ <span class="beta">untested</span></span> <select id="hsEqProfile"></select></div>
+        <div class="line" id="hsEq"><span>EQ in the headset <span class="beta">untested</span></span> <select id="hsEqProfile"></select></div>
+        <label id="hsEqForRow" title="The headset keeps one EQ for each">Used for <select id="hsEqFor"><option value="2.4ghz">PC (dongle)</option><option value="bluetooth">Bluetooth (phone)</option></select></label>
         <div class="line"><button id="hsEqWrite" title="Write this profile's 10 bands to the headset">Write to headset</button><button id="hsEqFlat">Flat</button></div>
-        <span class="note">Not confirmed on any headset. On a Nova 7 Gen 2 it probably does nothing: that one seems to use another format.</span></section>
+        <span class="note" id="hsEqNote"></span></section>
       <section><h4>Power and Bluetooth</h4>
         <label>Turn off when unused <select data-hs="autoOffMinutes"></select></label>
         <label title="On: Bluetooth starts together with the headset. Off: press the headset's Bluetooth button to start it."><input type="checkbox" data-hs="bluetoothOnStart"> Bluetooth on at start</label>
@@ -504,6 +505,13 @@ function accept(next) {
   if (editing && (now ? now.id : null) !== editingId) openEditor(editing, editingApp); // the channel (or app) changed its profile
 }
 // A user change: send it, and take the state it returns (if any) as the new truth.
+let eqBusy = false;
+async function writeEq(what) {
+  eqBusy = true; render();
+  const twoEqs = S.headset && S.headset.settings.eqSlots;
+  await act("PUT", "/api/v1/headset/eq", { ...what, ...(twoEqs ? { for: $("hsEqFor").value } : {}) });
+  eqBusy = false; render();
+}
 async function act(method, path, body) {
   lastAction = ++seq;
   const j = await api(method, path, body);
@@ -1175,9 +1183,13 @@ function renderTop() {
   $("hsMic").style.color = h && h.connected && h.micMuted ? "var(--red)" : "";
   const hs = h && h.settings;
   setText($("hsSettings"), !h ? "No Arctis Nova 7 dongle found." : !h.connected ? "Headset is off: changes are sent when it comes on." :
-    (hs.eqPreset ? `Onboard EQ: ${hs.eqPreset}. ` : "") + (hs.writable ? "" : "SteelSeries GG is running, so these are read-only. Quit GG to change them here."));
-  $("hsEq").title = hs && !hs.onboardEq ? "Not for your headset yet: a Nova 7 Gen 2 stores its EQ in another way, which is being tested." : "";
-  $("hsEqWrite").disabled = $("hsEqFlat").disabled = $("hsEqProfile").disabled = !hs || !hs.writable || !hs.onboardEq;
+    (hs.writable ? "" : "SteelSeries GG is running, so these are read-only. Quit GG to change them here."));
+  const own2 = hs && hs.eqSlots, [pcEq, btEq] = own2 || [];
+  $("hsEqWrite").disabled = $("hsEqFlat").disabled = $("hsEqProfile").disabled = $("hsEqFor").disabled = !hs || !hs.writable || !!own2 && !h.connected || eqBusy;
+  $("hsEqForRow").hidden = !own2;
+  setText($("hsEqNote"), eqBusy ? "Writing, then reading it back…" : !hs ? "" : !own2 ? `${hs.eqPreset ? `Now: ${hs.eqPreset}. ` : ""}Not confirmed on this model.` :
+    !pcEq ? "" : `Now: ${pcEq.name} for the PC, ${btEq.name} for Bluetooth. It works without the PC too, but only the EQ bands go in, no other effects.` +
+    (!pcEq.flat && S.eq.enabled ? " Sound from this PC now gets this and your mixer presets. Choose Flat for the PC to hear only the presets." : ""));
   document.querySelectorAll("[data-hs]").forEach(el => {
     el.disabled = !hs || !hs.writable;
     if (el.dataset.hs.startsWith("bluetooth")) el.parentElement.style.display = hs && hs.hasBluetooth ? "" : "none";
@@ -1247,7 +1259,7 @@ const TRIALS = [
   { id: "fallback", title: "TV off → headset", how: "Mixer › Media › More options: if the device is missing, use the Nova 7. Then, play on the TV, turn the TV off: sound moves to the headset, and back when the TV is on." },
   { id: "devicePin", title: "Profile per device", how: "On Media while on the TV, pick a preset and tick 'Always use this preset' (More options). Switch to the Nova 7: its own profile comes back." },
   { id: "headsetSettings", title: "Headset settings", how: "Change sidetone / mic light / auto-off in My gear; turn the headset off and on: they stay." },
-  { id: "onboardEq", title: "Headset onboard EQ (untested)", how: "My gear › headset › Onboard EQ: write a strong profile (e.g. lots of bass), listen, then Flat." },
+  { id: "onboardEq", title: "EQ in the headset (untested)", how: "My gear › headset › EQ in the headset: write a strong profile (e.g. lots of bass), listen, then Flat." },
   { id: "keyColor", title: "Keyboard colors", how: "Quit GG. My gear › your keyboard: pick a color for all keys, then press WASD and pick another." },
   { id: "keyActuation", title: "Key actuation", how: "Quit GG. My gear › Actuation: set A to 3.6 mm and S to 0.4 mm. A should need almost a full press, S a light touch. Then set both back to 1.8." },
   { id: "mirrorMute", title: "Headset mute button", how: "Press the mute button on the headset: the Mic row should turn red.", on: () => S.mirrorHeadsetMute, set: v => act("PUT", "/api/v1/mirror-headset-mute", { enabled: v }) },
@@ -2148,15 +2160,15 @@ guard($("duckGame")).onchange = () => act("PUT", "/api/v1/ducking", { game: $("d
 { const send = throttled(v => act("PUT", "/api/v1/ducking", { amountDb: v })); guard($("duckDb")).oninput = () => { setText($("duckDbOut"), `−${$("duckDb").value} dB`); send(+$("duckDb").value); }; }
 guard($("shortcutLights")).onchange = () => act("PUT", "/api/v1/shortcut-lights", { enabled: $("shortcutLights").checked });
 guard($("look")).onchange = () => { localStorage.look = $("look").value; setLook(); };
-guard($("hsEqProfile"));
+guard($("hsEqProfile")); guard($("hsEqFor"));
 $("hsOther").lastElementChild.onclick = () => act("PUT", "/api/v1/channels/mic", { device: S.inputs.find(d => !d.internal && /Arctis Nova 7/i.test(d.name)).id });
 $("hsMicEq").onclick = () => { location.hash = ""; pick("mic"); openEditor("mic"); };
 $("hsEqWrite").onclick = () => {
   const v = $("hsEqProfile").value; if (!v) return say("Pick one of your profiles first.");
   const [channel, profile] = [v.slice(0, v.indexOf("/")), v.slice(v.indexOf("/") + 1)];
-  act("PUT", "/api/v1/headset/eq", { channel, profile });
+  writeEq({ channel, profile });
 };
-$("hsEqFlat").onclick = () => act("PUT", "/api/v1/headset/eq", { flat: true });
+$("hsEqFlat").onclick = () => writeEq({ flat: true });
 guard($("showProfileName")).onchange = () => act("PUT", "/api/v1/show-profile-name", { enabled: $("showProfileName").checked });
 guard($("autostart")).onchange = () => act("PUT", "/api/v1/autostart", { enabled: $("autostart").checked });
 guard($("notifications")).onchange = () => act("PUT", "/api/v1/notifications", { enabled: $("notifications").checked });

@@ -238,14 +238,14 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 **Steps, each only when the one before is proven**
 1. Mark today's Onboard EQ as untested.
 2. Only read all three, twice, and keep a backup. Stop if the answers differ or make no sense.
-3. Write the headset's own values back and compare.
-4. Write a strong bass curve, listen, put the old one back. The same for Bluetooth with a phone.
+3. Write the headset's own values back and compare. **Done 2027-01-01.**
+4. Write a strong bass curve, listen, put the old one back. The same for Bluetooth with a phone. **2.4 GHz heard 2027-01-01; Bluetooth is open.**
 
 **Accept when**
-- [ ] What is read back equals what was written, and one memory does not change another.
+- [x] What is read back equals what was written, and one memory does not change another (checked at every write).
 - [ ] You hear it on a phone with the PC off. The backup can be put back.
-- [ ] The new format goes only to Gen 2 headsets that are known.
-- [ ] A warning shows when the headset's EQ and the PC's both run.
+- [x] The new format goes only to Gen 2 headsets that are known.
+- [x] A warning shows when the headset's EQ and the PC's both run.
 
 **Cannot:** smart volume, spatial audio and noise cancelling stay on the PC.
 

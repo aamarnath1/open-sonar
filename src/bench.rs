@@ -5,7 +5,7 @@
 
 use crate::gear::TestKeyboard;
 use crate::headset::Headset;
-use crate::headset_eq::{self, Backup, Curve, SLOTS};
+use crate::headset_eq::{self, Backup, Curve, SLOTS, backup_file};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -141,10 +141,6 @@ fn begin(what: &str) -> Result<App, String> {
 }
 
 // ---- Headset EQ (M5, H1) ----
-
-fn backup_file() -> PathBuf {
-    crate::config::dir("APPDATA").join("headset-eq-backup.json")
-}
 
 fn headset() -> Result<Headset, String> {
     let h = Headset::open().ok_or("no Arctis Nova 7 dongle found")?;

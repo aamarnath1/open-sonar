@@ -902,7 +902,14 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
         }
         (Method::Put, ["api", "v1", "headset", "eq"]) => {
             let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
-            let (bands, name) = if change.get("flat").and_then(Value::as_bool) == Some(true) {
+            let slot = match change.get("for").map(|f| f.as_str().unwrap_or_default()) {
+                None | Some("2.4ghz") => 0,
+                Some("bluetooth") => 1,
+                _ => return Err(bad("for must be \"2.4ghz\" or \"bluetooth\"")),
+            };
+            let flat = change.get("flat").and_then(Value::as_bool) == Some(true);
+            let mut preset = None; // with its own frequencies, which only a Gen 2 takes
+            let (bands, name) = if flat {
                 (vec![0.0; 10], "Flat".to_string())
             } else if let Some(b) = change.get("bands").and_then(Value::as_array) {
                 let bands: Vec<f32> = b.iter().filter_map(|x| x.as_f64().map(|v| v as f32)).collect();
@@ -915,6 +922,8 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                 let (Some(ch), Some(id)) = (ch, id) else { return Err(bad("expected {\"flat\": true}, {\"bands\": [10 dB values]} or {\"channel\", \"profile\"}")) };
                 let st = crate::lock(state);
                 let p = st.profiles.iter().find(|p| p.channel == ch && p.id == id).ok_or_else(|| (404, "no such profile".to_string()))?;
+                let on = p.eq_enabled();
+                preset = Some(p.bands().into_iter().map(|b| dsp::Band { enabled: b.enabled && on, ..b }).collect::<Vec<_>>());
                 let d = p.detail();
                 let bands = d["eq"].as_array().map(|a| a.iter().map(|b| if b["enabled"].as_bool() == Some(false) { 0.0 } else { b["gain"].as_f64().unwrap_or(0.0) as f32 }).collect()).unwrap_or_default();
                 (bands, p.name.clone())
@@ -922,12 +931,23 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             if crate::headset::gg_running() {
                 return Err((409, "SteelSeries GG is running: it owns the headset settings. Quit GG first.".into()));
             }
+            if crate::lock(state).headset.as_ref().is_some_and(|h| h.settings.eq_slots.is_some()) {
+                use crate::headset_eq::Curve;
+                let curve = if flat {
+                    Curve::flat()
+                } else {
+                    let plain = || Curve::flat().bands.iter().zip(&bands).map(|(b, g)| dsp::Band { enabled: true, filter: dsp::Filter::Peaking, frequency: b.hz as f32, gain: *g, q: b.q as f32 / 1000.0 }).collect();
+                    Curve::from_bands(&name, &preset.unwrap_or_else(plain)).map_err(|e| bad(&e))?
+                };
+                crate::headset::store_eq(slot, curve).map_err(|e| (409, e))?;
+                return Ok(Reply::Json(state_json(state)));
+            }
+            if slot != 0 {
+                return Err((409, "only an Arctis Nova 7 Gen 2 has an EQ of its own for Bluetooth".into()));
+            }
             let cmd = crate::config::eq_command(&bands);
             {
                 let mut st = crate::lock(state);
-                if st.headset.as_ref().is_some_and(|h| !h.settings.onboard_eq) {
-                    return Err((409, "open-sonar cannot write this headset's onboard EQ yet: a Gen 2 stores it in another way".into()));
-                }
                 st.config.headset.eq_bands = Some(bands.iter().map(|b| b.clamp(-10.0, 10.0)).collect());
                 st.config.headset.eq_name = Some(name.clone());
                 st.config.save();
@@ -1822,6 +1842,8 @@ mod tests {
         let s = state();
         assert_eq!(call(&s, Method::Put, "/api/v1/headset/eq", r#"{"bands": [1, 2]}"#).0, 400);
         assert_eq!(call(&s, Method::Put, "/api/v1/headset/eq", r#"{}"#).0, 400);
+        assert_eq!(call(&s, Method::Put, "/api/v1/headset/eq", r#"{"flat": true, "for": "mic"}"#).0, 400);
+        assert_eq!(call(&s, Method::Put, "/api/v1/headset/eq", r#"{"flat": true, "for": "bluetooth"}"#).0, 409, "GG, or no Gen 2");
         assert_eq!(call(&s, Method::Put, "/api/v1/headset/settings", r#"{"sidetone": 4}"#).0, 400);
         assert_eq!(call(&s, Method::Put, "/api/v1/headset/settings", r#"{"micVolume": "high"}"#).0, 400);
         assert_eq!(call(&s, Method::Put, "/api/v1/headset/settings", "nope").0, 400);

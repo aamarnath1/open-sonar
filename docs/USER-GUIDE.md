@@ -115,13 +115,15 @@ an icon and a name for each of your devices.
 ## Headset (Arctis Nova 7)
 
 **My gear > Arctis Nova 7** has three groups: the microphone (volume, sidetone, light, mute button), sound
-(limiter, onboard EQ), and power and Bluetooth (auto-off, Bluetooth on at start, PC sound during phone
+(limiter, EQ in the headset), and power and Bluetooth (auto-off, Bluetooth on at start, PC sound during phone
 calls). It says when the Mic channel uses another microphone, and can switch it to the headset's.
 **Voice sound and noise reduction** opens the Mic channel's sound profile in the mixer.
-**Onboard EQ** (untested, and not for a Nova 7 Gen 2 yet) writes one of your profiles into the
-headset itself; **Flat** resets it. open-sonar
-remembers these and sends them again whenever the headset turns on. They can't be changed while
+open-sonar remembers these and sends them again whenever the headset turns on. They can't be changed while
 SteelSeries GG is running.
+
+**EQ in the headset** (untested) writes the EQ bands of one of your profiles into the headset itself, so they also work
+without the PC; **Flat** resets it. A Nova 7 Gen 2 keeps one for the PC and one for Bluetooth. Sound from the PC gets
+the headset's EQ on top of your mixer presets, so keep the one for the PC flat if you use those.
 
 ## Keyboard (My gear)
 

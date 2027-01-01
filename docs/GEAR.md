@@ -84,9 +84,10 @@ Importing reads GG's `apps\engine\db\database.db`, table `configurations`, read-
 
 ## Headset EQ (Nova 7 Gen 2)
 
-**Reading was tried on a 22a1 (2026-12-31) and fits: ten bands each, all flat, named "Flat". Writing was not tried yet.** The headset is described as having three EQs of its own, numbered 0 = 2.4 GHz,
+**Tried on a 22a1:** reading fits (2026-12-31: ten bands each, all flat, named "Flat"). Written values read back the same, and a strong
+curve for 2.4 GHz was heard (2027-01-01). Bluetooth was not listened to yet. The headset is described as having three EQs of its own, numbered 0 = 2.4 GHz,
 1 = Bluetooth, 2 = mic. Only `src/headset_eq.rs` uses this, only for 22a1, 227e, 229e, 22a5, 22a9 and 22ad (the ids
-both sources list and open-sonar knows), and only when someone runs a hands-on test ([HANDS-ON.md](HANDS-ON.md)).
+both sources list and open-sonar knows), and only when someone writes an EQ on the page or runs a hands-on test ([HANDS-ON.md](HANDS-ON.md)).
 
 | Command | | Answer |
 | --- | --- | --- |
@@ -101,12 +102,13 @@ tenths of a dB (signed, at most 12 dB), and Q x 1000 (2 bytes, low byte first).
 
 - **How sure this is:** a Nova 7P Gen 2 (2298) answered both questions this way, kept a custom curve written this way
   and its owner heard it ([Arctis-Sound-Manager issue 146](https://github.com/loteran/Arctis-Sound-Manager/issues/146)).
-  The same family is said to use the same format. Writing to slots 1 and 2 was not reported by anyone.
+  The same family is said to use the same format.
 - **The sources disagree once:** Linux-Arctis-Manager sends the frequency high byte first. The answers of the real headset
   have the low byte first, so that is used here.
 - 2258 is left out: one source calls it Gen 2, the other the older model.
-- Whether the curve survives turning the headset off is not known. `09` (save to flash) is not sent for it.
-- The "Onboard EQ" on the page sends the older format, `33` and ten single bytes. On a Gen 2 headset its first
+- Whether the curve survives turning the headset off without `09` (save to flash) is not known, so the page sends `09` after it. The
+  hands-on tests do not.
+- The other models get the older format, `33` and ten single bytes. On a Gen 2 headset its first
   gain would be read as a slot that does not exist.
 
 ## Adding or confirming a device

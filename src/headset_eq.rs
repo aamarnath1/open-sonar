@@ -1,5 +1,5 @@
 //! The EQ stored in a Gen 2 Arctis Nova 7: three separate ones, for 2.4 GHz, Bluetooth and the mic.
-//! Reading, writing, and the steps that prove it on a real headset (run by hand, see bench.rs).
+//! Reading, writing (`store`, for the app), and the steps that prove it on a real headset (run by hand, see bench.rs).
 //! The format and where it is from: docs/GEAR.md, "Headset EQ".
 
 use crate::headset::Headset;
@@ -84,6 +84,34 @@ impl Curve {
         Ok([name, bands, vec![COMMIT]])
     }
 
+    /// From a preset's bands (the headset has ten, and no band can be off). Err if it cannot play one of them.
+    pub fn from_bands(name: &str, from: &[dsp::Band]) -> Result<Curve, String> {
+        let mut c = Curve::flat();
+        c.custom = 1;
+        c.name = name.chars().filter(|c| c.is_ascii() && !c.is_ascii_control()).take(30).collect::<String>().trim().into();
+        if c.name.is_empty() {
+            c.name = b"open-sonar".to_vec();
+        }
+        for (to, b) in c.bands.iter_mut().zip(from) {
+            let kind = match b.filter {
+                dsp::Filter::Peaking => 1,
+                dsp::Filter::LowShelf => 4,
+                dsp::Filter::HighShelf => 5,
+                _ if !b.enabled => 1,
+                _ => return Err("this preset has a low-pass or high-pass band, which the headset cannot store".into()),
+            };
+            let gain = if b.enabled { b.gain.clamp(-12.0, 12.0) } else { 0.0 };
+            *to = Band { hz: b.frequency.clamp(20.0, 20_000.0).round() as u16, kind, gain: (gain * 10.0).round() as i8, q: (b.q.clamp(0.2, 10.0) * 1000.0).round() as u16 };
+        }
+        Ok(c)
+    }
+
+    /// As a new headset has it.
+    pub fn flat() -> Curve {
+        let bands = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16_000].map(|hz| Band { hz, kind: 1, gain: 0, q: 1414 });
+        Curve { custom: 0, name: b"Flat".to_vec(), bands }
+    }
+
     /// Much bass, little else: easy to recognise, and not louder for the ears than flat.
     pub fn strong_bass() -> Curve {
         let band = |(hz, gain)| Band { hz, kind: 1, gain, q: 1410 };
@@ -143,6 +171,10 @@ impl Raw {
     fn curve(&self, slot: u8) -> Result<Curve, String> {
         Curve::parse(slot, &unhex(&self.name)?, &unhex(&self.bands)?)
     }
+}
+
+pub fn backup_file() -> std::path::PathBuf {
+    crate::config::dir("APPDATA").join("headset-eq-backup.json")
 }
 
 /// What the headset held before open-sonar wrote anything, and which steps have been proven since.
@@ -219,6 +251,34 @@ fn write(h: &impl Link, slot: u8, curve: &Curve, rest: &[Curve]) -> Result<(), S
         }
     }
     Ok(())
+}
+
+/// What the page shows about one slot.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Stored {
+    pub name: String,
+    pub flat: bool,
+}
+
+/// What the headset holds for 2.4 GHz and Bluetooth.
+pub fn stored(h: &impl Link) -> Result<Vec<Stored>, String> {
+    let all = read(h)?;
+    let show = |(slot, raw): (u8, &Raw)| raw.curve(slot).map(|c| Stored { name: String::from_utf8_lossy(&c.name).into(), flat: c.bands.iter().all(|b| b.gain == 0) });
+    (0..).zip(&all[..2]).map(show).collect()
+}
+
+/// Write one slot for good. Keeps a backup of what the headset had before the first time, checks that only this slot
+/// changed, and puts everything back if not.
+pub fn store(h: &impl Link, slot: u8, curve: &Curve, backup: &Path) -> Result<(), String> {
+    if !backup.exists() {
+        read_twice(h)?.save(backup)?;
+    }
+    let before: Vec<Curve> = read(h)?.iter().zip(0..).map(|(r, slot)| r.curve(slot)).collect::<Result<_, _>>()?;
+    if let Err(e) = write(h, slot, curve, &before) {
+        let back = (0..).zip(&before).try_for_each(|(slot, c)| write(h, slot, c, &before));
+        return Err(if back.is_ok() { format!("{e}. The old EQ is back") } else { format!("{e}. The old EQ could NOT be put back: run open-sonar-cli test headset-restore") });
+    }
+    h.send(&[crate::headset::SAVE]) // so that it is still there after turning the headset off
 }
 
 fn same_headset(h: &impl Link, b: &Backup) -> Result<(), String> {
@@ -326,6 +386,9 @@ mod tests {
         }
         fn send(&self, f: &[u8]) -> Result<(), String> {
             self.sent.borrow_mut().push(f.to_vec());
+            if f == [0x09] {
+                return Ok(());
+            }
             self.waiting.borrow_mut().push(f.to_vec());
             if f == [0x27] {
                 let w = std::mem::take(&mut *self.waiting.borrow_mut());
@@ -452,6 +515,49 @@ mod tests {
         let before = mixed.slots.borrow().clone();
         assert!(strong_curve(&mixed, &proven, 0, || panic!("not asked to listen")).unwrap_err().contains("Bluetooth holds"));
         assert_eq!(*mixed.slots.borrow(), before, "put back all the same");
+    }
+
+    #[test]
+    fn a_preset_becomes_a_curve() {
+        let band = |enabled, filter, frequency, gain, q| dsp::Band { enabled, filter, frequency, gain, q };
+        let c = Curve::from_bands("Bäss \u{1f3ae}\n+", &[
+            band(true, dsp::Filter::LowShelf, 80.0, 24.0, 0.7071),
+            band(false, dsp::Filter::LowPass, 5.0, 6.0, 50.0),
+            band(true, dsp::Filter::HighShelf, 9000.4, -3.25, 0.1),
+        ])
+        .unwrap();
+        assert_eq!((c.name.as_slice(), c.custom), (b"Bss +".as_slice(), 1), "only letters the headset surely has");
+        assert_eq!(c.bands[0], Band { hz: 80, kind: 4, gain: 120, q: 707 });
+        assert_eq!(c.bands[1], Band { hz: 20, kind: 1, gain: 0, q: 10_000 }, "off is no gain");
+        assert_eq!((c.bands[2].hz, c.bands[2].kind, c.bands[2].q), (9000, 5, 200));
+        assert_eq!(c.bands[3..], Curve::flat().bands[3..]);
+        assert!(c.frames(0).is_ok());
+        assert_eq!(Curve::from_bands("\u{1f3ae}", &[]).unwrap().name, b"open-sonar");
+        assert!(Curve::from_bands("x", &[band(true, dsp::Filter::LowPass, 100.0, 0.0, 1.0)]).is_err());
+        let (name, bands) = factory(0);
+        assert_eq!(Curve::parse(0, &name, &bands).unwrap(), Curve::flat());
+    }
+
+    #[test]
+    fn storing_keeps_a_backup_and_cleans_up() {
+        let p = std::env::temp_dir().join(format!("open-sonar-store-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let (h, c) = (fake(), Curve::strong_bass());
+        let before = h.slots.borrow().clone();
+        store(&h, 1, &c, &p).unwrap();
+        assert_eq!(h.sent.borrow().last().unwrap(), &[0x09], "saved, once");
+        assert_eq!(stored(&h).unwrap(), [Stored { name: "Flat".into(), flat: true }, Stored { name: "open-sonar".into(), flat: false }]);
+        assert_eq!((&h.slots.borrow()[0], &h.slots.borrow()[2]), (&before[0], &before[2]));
+        store(&h, 0, &c, &p).unwrap();
+        restore(&h, &Backup::load(&p).unwrap()).unwrap();
+        assert_eq!(*h.slots.borrow(), before, "the backup is from before the first write");
+
+        let mixed = Fake { one_memory: true, ..fake() };
+        assert!(store(&mixed, 0, &c, &p).is_err());
+        assert!(mixed.sent.borrow().iter().all(|f| f != &[0x09]), "not saved");
+        let old = Fake { pid: 0x2202, ..fake() };
+        assert!(store(&old, 0, &c, &p).is_err() && old.sent.borrow().is_empty());
+        let _ = std::fs::remove_file(&p);
     }
 
     #[test]

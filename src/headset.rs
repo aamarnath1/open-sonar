@@ -4,6 +4,7 @@
 //! Protocol facts from HeadsetControl's notes (vendor page 0xFFC0, USB interface 3).
 
 use crate::engine::{Cmd, State};
+use crate::headset_eq::{Curve, Stored};
 use crate::hid::{self, Hid};
 use serde::Serialize;
 use std::sync::mpsc::Sender;
@@ -84,6 +85,20 @@ pub fn gg_running() -> bool {
     seen.as_ref().is_some_and(|s| s.1.values().any(|gg| *gg))
 }
 
+/// An EQ for a Gen 2 headset to store, waiting for the HID thread, and who wants to know how it went.
+type EqJob = (u8, Curve, Sender<Result<(), String>>);
+static EQ: std::sync::Mutex<Option<EqJob>> = std::sync::Mutex::new(None);
+
+/// Store an EQ in a Gen 2 headset and wait until it was read back. Takes about 2 s.
+pub fn store_eq(slot: u8, curve: Curve) -> Result<(), String> {
+    let (tx, done) = std::sync::mpsc::channel();
+    *crate::lock(&EQ) = Some((slot, curve, tx));
+    done.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| {
+        crate::lock(&EQ).take(); // not some time later
+        Err("the headset did not answer".into())
+    })
+}
+
 fn watch(state: State, tx: Sender<Cmd>) {
     loop {
         if let Some(h) = Headset::open() {
@@ -92,6 +107,8 @@ fn watch(state: State, tx: Sender<Cmd>) {
             let mut polls = 0u32;
             let mut on_since: Option<Instant> = None;
             let mut save = false; // asked for, and not sent yet
+            let mut eq = crate::headset_eq::gen2(h.pid).then(Vec::new); // what a Gen 2 has stored; empty = not read yet
+            let mut eq_read = false;
             let mut heard: HashMap<u8, Vec<u8>> = HashMap::new();
             let mut battery_warned = false;
             let mut unread = false; // something was set and not read back yet
@@ -101,6 +118,28 @@ fn watch(state: State, tx: Sender<Cmd>) {
                 let mut writes = std::mem::take(&mut *crate::lock(&WRITES));
                 let came_on = s.connected && on_since.is_none();
                 on_since = on_since.or(Some(Instant::now())).filter(|_| s.connected);
+                eq_read &= s.connected;
+                let mut stored_eq = None;
+                let job = crate::lock(&EQ).take();
+                if let Some((slot, curve, tx)) = job {
+                    let done = if gg_running() {
+                        Err("SteelSeries GG is running: it owns the headset settings. Quit GG first.".into())
+                    } else if !s.connected {
+                        Err("the headset is off: turn it on first".into())
+                    } else {
+                        crate::headset_eq::store(&h, slot, &curve, &crate::headset_eq::backup_file())
+                    };
+                    log!("headset: EQ {} {}: {done:?}", crate::headset_eq::SLOTS[slot as usize], curve.show());
+                    eq_read = false;
+                    stored_eq = Some((tx, done));
+                }
+                if eq.is_some() && !eq_read && (stored_eq.is_some() || on_since.is_some_and(|t| t.elapsed() >= SETTLED)) && !gg_running() {
+                    eq_read = true; // once, also when it fails
+                    match crate::headset_eq::stored(&h) {
+                        Ok(now) => eq = Some(now),
+                        Err(e) => log!("headset: reading its EQ: {e}"),
+                    }
+                }
                 let save_now = save_now(&mut save, &mut writes, on_since.map(|t| t.elapsed()));
                 if came_on || save_now {
                     if gg_running() {
@@ -132,6 +171,7 @@ fn watch(state: State, tx: Sender<Cmd>) {
                 settings.writable = writable;
                 polls += 1;
                 s.settings = settings.clone();
+                s.settings.eq_slots = eq.clone();
                 let mut st = crate::lock(&state);
                 // What the headset does not report comes from what open-sonar set, else GG's database.
                 let stored = &st.config.headset;
@@ -142,13 +182,18 @@ fn watch(state: State, tx: Sender<Cmd>) {
                 s.settings.mic_led_brightness = stored.mic_led_brightness.or(s.settings.mic_led_brightness);
                 s.settings.bluetooth_on_start = stored.bluetooth_on_start.or(s.settings.bluetooth_on_start);
                 s.settings.bluetooth_call_sound = stored.bluetooth_call_sound.or(s.settings.bluetooth_call_sound);
-                if stored.eq_name.is_some() && s.settings.onboard_eq {
+                if let Some(slots) = &s.settings.eq_slots {
+                    s.settings.eq_preset = slots.first().map(|e| e.name.clone());
+                } else if stored.eq_name.is_some() {
                     s.settings.eq_preset = stored.eq_name.clone();
                 }
                 let moved = st.headset.as_ref().is_none_or(|o| (o.connected, o.game, o.chat, o.mic_muted) != (s.connected, s.game, s.chat, s.mic_muted));
                 let news = news(st.headset.as_ref(), &s, &mut battery_warned);
                 st.headset = Some(s);
                 drop(st);
+                if let Some((tx, done)) = stored_eq {
+                    let _ = tx.send(done);
+                }
                 for (key, text) in news {
                     crate::tray::notify_limited(key, 30, "Arctis Nova 7", &text);
                 }
@@ -157,7 +202,7 @@ fn watch(state: State, tx: Sender<Cmd>) {
                 }
                 // The headset also speaks up itself, when the dial or the mute button moves: ask again then.
                 let asked = Instant::now();
-                while asked.elapsed().as_millis() < 400 && crate::lock(&WRITES).is_empty() {
+                while asked.elapsed().as_millis() < 400 && crate::lock(&WRITES).is_empty() && crate::lock(&EQ).is_none() {
                     match h.news(100) {
                         Some(r) if heard.get(&r[0]) != Some(&r) => {
                             heard.insert(r[0], r);
@@ -232,7 +277,9 @@ pub struct Settings {
     pub bluetooth_call_sound: Option<u8>,
     /// open-sonar can write this model's onboard EQ.
     pub onboard_eq: bool,
-    /// Onboard EQ preset name. From GG's database.
+    /// Gen 2: what it has stored for 2.4 GHz and Bluetooth, read from the headset (empty = not read yet). None = the older kind.
+    pub eq_slots: Option<Vec<Stored>>,
+    /// Onboard EQ preset name. Gen 2: from the headset (2.4 GHz). Else what open-sonar set, or GG's database.
     pub eq_preset: Option<String>,
     /// false while GG is running: open-sonar only reads these.
     pub writable: bool,
@@ -296,7 +343,7 @@ impl Headset {
     /// r[1] mic volume, r[2] sidetone, r[3] limiter; checked against GG's stored values on a
     /// 0x22A1 dongle), the rest from GG's database.
     pub fn settings(&self) -> Settings {
-        let mut s = Settings { has_bluetooth: has_bluetooth(self.pid), onboard_eq: !crate::headset_eq::gen2(self.pid), ..Default::default() };
+        let mut s = Settings { has_bluetooth: has_bluetooth(self.pid), onboard_eq: true, ..Default::default() };
         if let Ok(r) = self.request(0x20) {
             s.mic_volume = Some(r[1].min(7));
             s.sidetone = Some(r[2].min(3));

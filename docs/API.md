@@ -103,7 +103,9 @@ Everything the mixer page shows. Poll every 1-2 s.
     unchanged, 1 lowered by 12 dB, 2 muted), added 2026-12-30: the value open-sonar last set, else GG's
     database. The headset does not report them reliably.
   - `autoOffMinutes` (0 = never) and `micLedBrightness` 0-3: the value open-sonar last set, else
-    GG's database. `eqPreset` (onboard EQ name): GG's database. `onboardEq`: false where open-sonar cannot write it (Nova 7 Gen 2).
+    GG's database. `eqPreset` (onboard EQ name): GG's database, on a Gen 2 the headset. `onboardEq`: open-sonar can write it.
+  - `eqSlots` (added 2027-01-01): null, or on a Nova 7 Gen 2 `[{"name", "flat"}, ...]`, what the headset itself holds for 2.4 GHz and for
+    Bluetooth. Empty until it was read, about 10 s after the headset came on.
   - Set them with `PUT /api/v1/headset/settings`.
 - `eq`: the sound-profile EQ.
   - `available`: the silent device "Steam Streaming Speakers" is present.
@@ -446,9 +448,14 @@ Writes the headset's onboard EQ (10 bands, -10..+10 dB in 0.5 steps). Body: `{"f
 profile's 10 band gains; disabled bands count as 0). Saved and sent again whenever the headset
 comes on; `headset.settings.eqPreset` then shows its name. 409 while GG runs.
 
-Untested: the byte layout is from HeadsetControl's notes and nobody has confirmed it on a headset. Two other
-projects describe another format for the Nova 7 Gen 2 (see "Headset EQ" in [GEAR.md](GEAR.md)), so it is
-not sent there (409). A reply of 200, or the name in `eqPreset`, only says that it was sent.
+Untested: the byte layout is from HeadsetControl's notes and nobody has confirmed it on a headset. A reply of 200, or
+the name in `eqPreset`, only says that it was sent.
+
+**Nova 7 Gen 2** (since 2027-01-01) has another format (see "Headset EQ" in [GEAR.md](GEAR.md)) and two EQs:
+`"for": "2.4ghz"` (default) or `"bluetooth"`; the other models answer 409 to `bluetooth`. A profile keeps its own frequencies, and a low-pass or
+high-pass band is refused (400). The reply comes after about 2 s, when the headset was read back and holds the EQ. It
+stays in the headset and is not sent again. 409 when the headset is off or holds something else afterwards; the old EQ is
+then put back. What the headset held before the first write is kept in `%APPDATA%\open-sonar\headset-eq-backup.json`.
 
 ### `GET /api/v1/doctor` (stable, added 2026-12-21)
 
