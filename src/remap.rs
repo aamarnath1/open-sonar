@@ -320,6 +320,8 @@ fn set_table(table: Arc<Table>) {
                 let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
             }
             for (job, done) in rx {
+                // Windows drops what we send to an administrator's window without saying so: such a key is let go later.
+                let send = |k, up| !(up && ABOVE.load(SeqCst)) && send(k, up);
                 work(job, &mut crate::lock(&DOWN), send, |d| run(&d));
                 if let Some(done) = done {
                     let _ = done.send(());
@@ -367,7 +369,7 @@ pub fn stop() {
 pub fn release_after_crash() {
     let Some(c) = crate::config::Config::load() else { return };
     for code in c.gear.values().flat_map(|g| &g.profiles).flat_map(|p| p.remap.values()).filter_map(Do::scans).flatten() {
-        let vk = unsafe { MapVirtualKeyW(if code & 0x100 != 0 { 0xe000 | code as u32 & 0xff } else { code as u32 }, MAPVK_VSC_TO_VK_EX) };
+        let vk = vk_of(code);
         if vk != 0 && is_down(VIRTUAL_KEY(vk as u16)) {
             send(code, true);
         }
@@ -460,7 +462,7 @@ fn hold_back() {
         k.held.clear();
         let table = k.table.clone();
         for code in table.keys.keys() {
-            let vk = unsafe { MapVirtualKeyW(if code & 0x100 != 0 { 0xe000 | *code as u32 & 0xff } else { *code as u32 }, MAPVK_VSC_TO_VK_EX) };
+            let vk = vk_of(*code);
             if vk != 0 && is_down(VIRTUAL_KEY(vk as u16)) {
                 k.held.insert(*code, Held::Passed);
             }
@@ -468,9 +470,15 @@ fn hold_back() {
     });
 }
 
-/// Forget what is held and let go of what was sent: from here on key releases may have been missed.
+/// The Windows name of a scan code's key now, or 0.
+fn vk_of(code: u16) -> i32 {
+    unsafe { MapVirtualKeyW(if code & 0x100 != 0 { 0xe000 | code as u32 & 0xff } else { code as u32 }, MAPVK_VSC_TO_VK_EX) as i32 }
+}
+
+/// Forget what is held and let go of what was sent: from here on key releases may have been missed. A key that went
+/// down as itself and still is goes up as itself, also if it gets a remap meanwhile.
 fn let_go() {
-    KEYS.with_borrow_mut(|k| k.held.clear());
+    KEYS.with_borrow_mut(|k| k.held.retain(|code, h| matches!(h, Held::Passed) && is_down(VIRTUAL_KEY(vk_of(*code) as u16))));
     give(Job::AllUp, None);
 }
 
@@ -480,8 +488,12 @@ extern "system" fn on_key(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
         // Above 0xff: key presses Windows makes up itself, such as the Ctrl of AltGr.
-        if k.dwExtraInfo != TAG && (1..=0xff).contains(&k.scanCode) {
-            let place = k.scanCode as u16 | if k.flags.0 & LLKHF_EXTENDED.0 != 0 { 0x100 } else { 0 };
+        // And text that a program types (an emoji keyboard, a password manager) has a character there.
+        if k.dwExtraInfo != TAG && (1..=0xff).contains(&k.scanCode) && k.vkCode != VK_PACKET.0 as u32 {
+            let place = match k.scanCode as u16 | if k.flags.0 & LLKHF_EXTENDED.0 != 0 { 0x100 } else { 0 } {
+                0x136 => 0x36, // the hook gets the right Shift as an extended key
+                p => p,
+            };
             let up = k.flags.0 & LLKHF_UP.0 != 0;
             let hotkey = |list: &[(u32, u32)]| {
                 list.iter().any(|h| h.1 == k.vkCode) && list.contains(&(modifiers(), k.vkCode))
@@ -513,12 +525,16 @@ extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, _: HWND, _: i32, _: i3
     }
 }
 
+/// An administrator's window is in front.
+static ABOVE: AtomicBool = AtomicBool::new(false);
+
 /// The hook hears nothing while an administrator's window or one of ours is in front: let go before and after.
 fn look_in_front() {
     static DEAF: AtomicBool = AtomicBool::new(false);
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
     let above = pid != 0 && above_us(pid);
+    ABOVE.store(above, SeqCst);
     if above {
         *crate::lock(&BLOCKED_BY) = Some(crate::audio::exe_name(pid).unwrap_or_else(|| "the app in front".into()));
     }
@@ -592,10 +608,19 @@ fn tap(keys: &[u16]) {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+    *crate::lock(&TAPPED) = Some(Instant::now());
     let down = keys.iter().map(|k| (*k, false));
     for (k, up) in down.chain(keys.iter().rev().map(|k| (*k, true))) {
         send(k, up);
     }
+}
+
+/// When `tap` last sent something.
+static TAPPED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Windows also reports hotkeys that we pressed ourselves. Two combinations that send each other would go on forever.
+pub fn just_tapped() -> bool {
+    crate::lock(&TAPPED).is_some_and(|t| t.elapsed() < Duration::from_millis(150))
 }
 
 fn open(path: &str) -> Result<(), String> {
@@ -679,6 +704,20 @@ mod tests {
         assert!(Do::Open(std::env::current_exe().unwrap().to_string_lossy().into()).check().is_ok());
         assert!(Do::Open(r"C:\gone\gone.exe".into()).check().unwrap_err().contains("there is no"));
         assert!(open(r"C:\gone\gone.exe").unwrap_err().contains("not there any more"));
+    }
+
+    #[test]
+    fn the_hook_takes_keys_and_not_typed_text() {
+        KEYS.with_borrow_mut(|k| *k = Keys { table: table_of(&[(0x07, keys(&[0x05])), (0xe5, keys(&[0x05]))]), ..Default::default() });
+        let swallowed = |vk: u32, scan: u32, flags: u32| {
+            let k = KBDLLHOOKSTRUCT { vkCode: vk, scanCode: scan, flags: KBDLLHOOKSTRUCT_FLAGS(flags), time: 0, dwExtraInfo: 0 };
+            on_key(HC_ACTION as i32, WPARAM(0), LPARAM(&k as *const _ as isize)) == LRESULT(1)
+        };
+        let (up, extended) = (LLKHF_UP.0, LLKHF_EXTENDED.0);
+        assert!(swallowed(0x44, 0x20, 0) && swallowed(0x44, 0x20, up), "D has a remap");
+        assert!(!swallowed(VK_PACKET.0 as u32, 0x20, 0) && !swallowed(VK_PACKET.0 as u32, 0x20, up), "a space that a program types is not D");
+        assert!(swallowed(0xa1, 0x36, extended) && swallowed(0xa1, 0x36, extended | up), "the right Shift, as the hook gets it");
+        KEYS.take();
     }
 
     #[test]

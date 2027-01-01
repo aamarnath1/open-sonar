@@ -69,7 +69,7 @@ static STOP: AtomicBool = AtomicBool::new(false);
 unsafe extern "system" fn stop(event: u32) -> BOOL {
     STOP.store(true, SeqCst);
     if event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT {
-        std::thread::sleep(Duration::from_secs(4)); // Windows ends the program when this returns
+        std::thread::sleep(Duration::from_millis(4800)); // Windows ends the program when this returns
     }
     true.into()
 }
@@ -81,9 +81,21 @@ fn stopped() -> Done {
 fn ask(question: &str) -> String {
     print!("{question} ");
     let _ = std::io::stdout().flush();
-    let mut line = String::new();
-    let _ = std::io::stdin().read_line(&mut line);
-    line.trim().to_lowercase()
+    // On a thread of its own: reading the console does not end with Ctrl+C.
+    let (tx, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+        let _ = tx.send(line.trim().to_lowercase());
+    });
+    while !STOP.load(SeqCst) {
+        match answer.recv_timeout(Duration::from_millis(50)) {
+            Ok(line) => return line,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(_) => break,
+        }
+    }
+    String::new()
 }
 
 /// The open-sonar app that was quit for a test. Dropping this starts it again.

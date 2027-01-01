@@ -109,7 +109,7 @@ pub mod tests {
         let sound: Vec<f32> = (0..9600).map(|_| { seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); (seed >> 16) as f32 / 65_536.0 - 0.5 }).collect();
         let mut out = Vec::new();
         if around {
-            crate::dsp::Surround::new(RATE as f32).process(&sound.iter().flat_map(|x| g.map(|g| g * x)).collect::<Vec<_>>(), &mut out);
+            dsp::Surround::new(RATE as f32).process(&sound.iter().flat_map(|x| g.map(|g| g * x)).collect::<Vec<_>>(), &mut out);
         } else {
             out.extend(sound.iter().flat_map(|x| [g[0] * x, g[1] * x]));
         }

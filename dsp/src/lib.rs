@@ -1050,7 +1050,7 @@ mod tests {
     /// 10 minutes of a 1 kHz tone captured at 48000 Hz and played at `play_hz`: the queue stays
     /// bounded, never runs dry after the start, and the output has no jumps (clicks).
     fn drift_run(play_hz: f64) {
-        let mut d = Drift::new(crate::pipe::TARGET_TOTAL);
+        let mut d = Drift::new(1200);
         let mut q = std::collections::VecDeque::new();
         let (mut phase, mut owed, mut last, mut max_q, mut dry) = (0f64, 0f64, 0f32, 0usize, 0);
         let mut packet = Vec::with_capacity(960);

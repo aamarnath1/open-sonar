@@ -159,6 +159,9 @@ pub fn register(hwnd: HWND, state: &State) {
 
 /// WM_HOTKEY with this id.
 pub fn run(id: usize, state: &State, tx: &Sender<Cmd>) {
+    if crate::remap::just_tapped() {
+        return;
+    }
     if id >= OWN {
         let own = crate::lock(state).config.key_actions.values().nth(id - OWN).cloned();
         return own.iter().for_each(crate::remap::run);

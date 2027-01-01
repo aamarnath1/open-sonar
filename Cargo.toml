@@ -6,8 +6,12 @@ license = "MIT"
 repository = "https://github.com/aamarnath1/open-sonar"
 edition = "2024"
 
+[workspace]
+members = ["dsp"]
+default-members = [".", "dsp"]
+
 [dependencies]
-nnnoiseless = { version = "0.5.2", default-features = false }
+dsp = { path = "dsp" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 tiny_http = "0.12.0"
@@ -15,10 +19,18 @@ windows = { version = "0.58", features = ["implement", "Win32_Foundation", "Win3
 windows-core = "0.58"
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
+
+# The sound processing runs all the time: built for speed, which halves what the mic's noise cancelling takes.
+[profile.release.package.dsp]
+opt-level = 3
+[profile.release.package.nnnoiseless]
+opt-level = 3
+[profile.release.package.easyfft]
+opt-level = 3
 
 [patch.crates-io]
 easyfft = { path = "vendor/easyfft" }

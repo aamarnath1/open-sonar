@@ -443,7 +443,7 @@ impl Engine {
         if render.iter().any(|s| !self.parents.contains_key(&s.pid)) {
             self.parents = audio::parents();
         }
-        let aside = if cfg.enabled { steps_aside(&render.iter().map(|s| (s.pid, own_eqs.get(&s.exe.to_lowercase()).map(|p| p.id.as_str()))).collect::<Vec<_>>(), &self.parents) } else { HashSet::new() };
+        let aside = if cfg.enabled { steps_aside(&render.iter().map(|s| (s.pid, { let exe = s.exe.to_lowercase(); (cfg.rules.get(&exe).map(String::as_str), own_eqs.get(&exe).map(|p| p.id.as_str())) })).collect::<Vec<_>>(), &self.parents) } else { HashSet::new() };
         // Mic processing: EQ on, VB-Cable present, a mic profile chosen, and the mic channel set to
         // a real mic (Sonar's own mic device already has Sonar's processing).
         let cable_in = outputs.iter().find(|d| d.name.starts_with(CABLE_IN)).map(|d| d.id.clone());
@@ -927,6 +927,13 @@ impl Engine {
     /// where they were), so they are not left silent once our pipes stop. Their open streams only
     /// move when they reopen them.
     fn quit(&mut self) {
+        // On two devices the first one's own volume, Master and the dial come after the pipe. Without it they go
+        // into the app's volume, so nothing gets louder.
+        for s in audio::sessions(&self.e, eRender).unwrap_or_default() {
+            if let Some(gain) = self.pipes.get(&s.pid).and_then(|p| p.first_gain()) {
+                set_session(&s, s.volume * gain, s.muted);
+            }
+        }
         if let Some(policy) = &self.policy {
             let cfg = crate::lock(&self.state).config.clone();
             unpin(&self.e, policy, &cfg);
@@ -1016,7 +1023,7 @@ fn mirror_mute(enabled: bool, last: Option<bool>, now: Option<bool>) -> Option<b
 /// Windows default (None).
 pub fn active_device(c: &Channel, present: impl Fn(&str) -> bool) -> (Option<String>, bool) {
     match &c.device {
-        Some(d) if !present(d) => (c.second.clone().filter(|s| present(s)).or_else(|| c.fallback.clone()).clone().filter(|f| present(f)), true),
+        Some(d) if !present(d) => (c.second.clone().filter(|s| present(s) && !c.outs[1].muted).or_else(|| c.fallback.clone()).filter(|f| present(f)), true),
         d => (d.clone(), false),
     }
 }
@@ -1031,12 +1038,14 @@ fn master_on(dev: Option<&String>, linked: Option<&String>, rest: f32, volume: f
 }
 
 /// The devices a channel with a second one plays on now, with what each has for itself. Empty = it plays on
-/// one device like any channel: no second one, both missing, or the first is "Windows default".
+/// one device like any channel: no second one, the same twice, both missing, the first is "Windows default", or the
+/// first is missing and the second muted (then the spare device plays, see `active_device`).
 fn two_devices(c: &Channel, present: impl Fn(&str) -> bool) -> Vec<(String, OutConfig)> {
     let (Some(first), Some(second)) = (&c.device, &c.second) else { return Vec::new() };
-    let mut list: Vec<_> = [first, second].into_iter().cloned().zip(c.outs.iter().cloned()).filter(|(d, _)| present(d)).collect();
-    list.dedup_by(|a, b| a.0 == b.0);
-    list
+    if first == second || !present(first) && c.outs[1].muted {
+        return Vec::new();
+    }
+    [first, second].into_iter().cloned().zip(c.outs.iter().cloned()).filter(|(d, _)| present(d)).collect()
 }
 
 /// Until when the page's "Test mic" keeps the processed-mic pipe running.
@@ -1115,7 +1124,7 @@ fn sound_key(c: &Channel, profile: Option<&crate::profiles::Profile>, night: Opt
 }
 
 /// That sound, ready to run. `placed`: 7.1 that is mixed for headphones already, so it only gets the room.
-fn sound(c: &Channel, profile: Option<&crate::profiles::Profile>, night: Option<u8>, placed: bool) -> crate::dsp::Eq {
+fn sound(c: &Channel, profile: Option<&crate::profiles::Profile>, night: Option<u8>, placed: bool) -> dsp::Eq {
     let eq = profile.map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost).with_sides(c.mono, c.balance);
     let rate = crate::loopback::RATE as f32;
     let eq = if let Some(n) = night { eq.with_night(n as f32 / 100.0, rate) } else { eq };
@@ -1141,14 +1150,18 @@ fn app_eqs(cfg: &Config, profiles: &[crate::profiles::Profile]) -> HashMap<Strin
     cfg.app_profile.iter().filter_map(|(exe, id)| Some((exe.clone(), profiles.iter().find(|p| Some(&p.channel) == cfg.rules.get(exe) && &p.id == id)?.clone()))).collect()
 }
 
+/// An app's channel, and its own profile.
+type Way<'a> = (Option<&'a str>, Option<&'a str>);
+
 /// Launchers that go straight to their device for now, without a preset: capture always takes an app with
 /// everything it started, so a game with a preset of its own needs its launcher out of the way.
-/// `apps`: (pid, its own profile) of everything with sound.
-fn steps_aside(apps: &[(u32, Option<&str>)], parents: &HashMap<u32, u32>) -> HashSet<u32> {
-    if apps.iter().all(|(_, own)| own.is_none()) {
+/// The same if the game is in another channel.
+/// `apps`: (pid, its channel and own profile) of everything with sound.
+fn steps_aside(apps: &[(u32, Way)], parents: &HashMap<u32, u32>) -> HashSet<u32> {
+    if apps.windows(2).all(|w| w[0].1 == w[1].1) {
         return HashSet::new();
     }
-    let own: HashMap<u32, Option<&str>> = apps.iter().copied().collect();
+    let own: HashMap<u32, Way> = apps.iter().copied().collect();
     apps.iter().flat_map(|(pid, mine)| ancestors(*pid, parents).filter(|p| own.get(p).is_some_and(|theirs| theirs != mine)).collect::<Vec<_>>()).collect()
 }
 
@@ -1401,7 +1414,9 @@ pub mod tests {
         assert_eq!(list(&c, &["tv", "desk"]), [tv]);
         assert_eq!(list(&c, &["desk"]), []);
         assert_eq!(active(&c, &["desk"]), (Some("desk".into()), true), "both gone: the spare one, as with one device");
-        assert_eq!(list(&Channel { second: Some("tv".into()), ..c.clone() }, &["tv"]).len(), 1, "the same twice is one");
+        assert_eq!(list(&Channel { second: Some("tv".into()), ..c.clone() }, &["tv"]), [], "the same twice: an ordinary channel, without a hidden mute");
+        let quiet = Channel { outs: [out(0.5, 0), OutConfig { muted: true, ..Default::default() }], ..c.clone() };
+        assert_eq!((list(&quiet, &["hp", "desk"]), active(&quiet, &["hp", "desk"])), (vec![], (Some("desk".into()), true)), "the one left is muted: the spare one");
         assert!(list(&Channel { second: None, ..c.clone() }, &["tv", "hp"]).is_empty() && list(&Channel { device: None, ..c }, &["tv", "hp"]).is_empty());
     }
 
@@ -1515,7 +1530,7 @@ pub mod tests {
             id: "p".into(), name: "p".into(), channel: "game".into(), preset: false, source: "user".into(), data: serde_json::value::RawValue::from_string(data.into()).unwrap(),
         };
         let noise: Vec<f32> = (0..96_000).map(|i| ((i * 7919 % 1000) as f32 / 1000.0 - 0.5) * 0.5).collect();
-        let run = |mut eq: crate::dsp::Eq| { let mut x = noise.clone(); x.chunks_mut(960).for_each(|c| eq.process(c)); x };
+        let run = |mut eq: dsp::Eq| { let mut x = noise.clone(); x.chunks_mut(960).for_each(|c| eq.process(c)); x };
         assert_eq!(run(sound(&Channel::default(), Some(&p), None, false)), run(p.build()), "to the last bit");
         assert_eq!(run(sound(&Channel::default(), None, None, false)), noise);
         assert!(!Channel::default().has_effects() && !Config::default().night.enabled && Config::default().channels.values().all(|c| c.second.is_none()));
@@ -1570,7 +1585,9 @@ pub mod tests {
     fn a_launcher_makes_way_for_a_game_with_its_own_profile() {
         // 11 and 12 were started by the launcher 10; 20 is another app.
         let parents = HashMap::from([(10, 1), (11, 10), (12, 11), (20, 1)]);
-        let aside = |apps: &[(u32, Option<&str>)]| { let mut v: Vec<u32> = steps_aside(apps, &parents).into_iter().collect(); v.sort(); v };
+        let sorted = |apps: &[(u32, Way)]| { let mut v: Vec<u32> = steps_aside(apps, &parents).into_iter().collect(); v.sort(); v };
+        let aside = |apps: &[(u32, Option<&str>)]| sorted(&apps.iter().map(|(p, own)| (*p, (Some("game"), *own))).collect::<Vec<_>>());
+        assert_eq!(sorted(&[(10, (Some("media"), None)), (11, (Some("game"), None))]), [10], "the game is in another channel");
         assert!(aside(&[(10, None), (11, None), (20, None)]).is_empty(), "nobody has one: as before, one pipe for both");
         assert_eq!(aside(&[(10, None), (11, Some("steps")), (20, None)]), [10]);
         assert_eq!(aside(&[(10, Some("bass")), (11, None)]), [10], "the game sounds like the channel, not like its launcher");

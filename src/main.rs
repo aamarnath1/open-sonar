@@ -21,7 +21,6 @@ mod audio;
 mod bench;
 mod config;
 mod doctor;
-mod dsp;
 mod duck;
 mod engine;
 mod gear;

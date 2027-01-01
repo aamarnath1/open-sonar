@@ -1077,7 +1077,7 @@ function tile(a) {
   k.vol.oninput = () => { paint(k.vol); setText(k.pct, k.vol.value + "%"); send(k.vol.value / 100); };
   k.sel.onchange = () => { touching.delete(k.sel); assign(a.exe, k.sel.value); };
   k.own.onchange = () => { touching.delete(k.own); chooseFor(a.exe, k.own.value || null); };
-  k.ownEdit.onclick = () => editingApp === a.exe ? closeEditor() : openEditor(S.apps.find(x => x.exe === a.exe).channel, a.exe);
+  k.ownEdit.onclick = () => sameApp(editingApp, a.exe) ? closeEditor() : openEditor(S.apps.find(x => x.exe === a.exe).channel, a.exe);
   line.querySelector(".forget").onclick = () => act("DELETE", `/api/v1/apps/${encodeURIComponent(a.exe)}`);
   return (tiles[a.exe] = k);
 }
@@ -2230,10 +2230,11 @@ function curveSvg(p, dots = "") {
 // ---- EQ editor for one channel's selected profile ----
 let editing = null, editingApp = null, editingId = null, band = 4; // channel, one app in it (else null), the profile the editor shows, and the point last used
 // The profile of a channel, or the one an app in it has for itself.
-const soundOf = (ch, exe) => ((exe ? S.apps.find(a => a.exe === exe && a.channel === ch) : S.channels.find(x => x.id === ch)) || {}).profile || null;
+const sameApp = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase(); // a closed app is listed in lower case
+const soundOf = (ch, exe) => ((exe ? S.apps.find(a => sameApp(a.exe, exe) && a.channel === ch) : S.channels.find(x => x.id === ch)) || {}).profile || null;
 // Everything that plays with this profile now, in words.
 const usersOf = (ch, id) => [...(soundOf(ch) || {}).id === id ? [`everything in ${cap(ch)} without a preset of its own`] : [], ...S.apps.filter(a => a.channel === ch && a.profile && a.profile.id === id).map(a => a.name)];
-function editButtons() { for (const id in cards) if (cards[id].edit) setText(cards[id].edit, id === editing && !editingApp ? "Done" : "Edit EQ"); for (const exe in tiles) setText(tiles[exe].ownEdit, exe === editingApp ? "Done" : "Edit"); }
+function editButtons() { for (const id in cards) if (cards[id].edit) setText(cards[id].edit, id === editing && !editingApp ? "Done" : "Edit EQ"); for (const exe in tiles) setText(tiles[exe].ownEdit, sameApp(exe, editingApp) ? "Done" : "Edit"); }
 function closeEditor() { editing = editingApp = editingId = null; $("eqEditor").innerHTML = ""; editButtons(); }
 async function openEditor(ch, exe = null) {
   const moved = editing !== ch || editingApp !== exe, now = soundOf(ch, exe), here = () => editing === ch && editingApp === exe;

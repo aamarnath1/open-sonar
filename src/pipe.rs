@@ -4,7 +4,7 @@
 //! Mic: we capture the real mic, run the mic profile and play it into VB-Cable's "CABLE Input",
 //! which apps hear as the mic "CABLE Output".
 
-use crate::dsp::{Drift, Eq, Limiter};
+use dsp::{Drift, Eq, Limiter};
 use crate::loopback::{self, RATE};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -21,6 +21,8 @@ const MONITOR_QUEUED: u32 = RATE / 100; // 10 ms
 pub const TARGET_TOTAL: usize = (RATE * 25 / 1000) as usize; // 25 ms
 /// Audio to have before a sound starts to play.
 const HEAD_START: usize = (RATE * 20 / 1000) as usize; // 20 ms
+/// Silence before a device is stopped.
+const REST_AFTER: Duration = Duration::from_secs(60);
 /// Audio waiting to be queued; past this, older audio is dropped (only if drift correction cannot
 /// keep up, e.g. after a stall) so delay cannot build up.
 const MAX_PENDING_FRAMES: usize = (RATE * 40 / 1000) as usize; // 40 ms
@@ -198,6 +200,11 @@ impl Pipe {
         }
     }
 
+    /// What the first of several devices turns the sound down by. None = it plays on one.
+    pub fn first_gain(&self) -> Option<f32> {
+        crate::lock(&self.outs.as_ref()?.outs).first().map(|o| o.gain)
+    }
+
     /// How each of several devices has done since the last call.
     pub fn take_stats(&self) -> BTreeMap<String, Stats> {
         self.outs.as_ref().map(|o| std::mem::take(&mut *crate::lock(&o.stats))).unwrap_or_default()
@@ -367,6 +374,11 @@ impl Queue {
             (self.delay, self.skip) = (delay, 0);
             self.pending.resize(delay * 2, 0.0);
         }
+        // After a short pause, less than the delay is left: wait for the rest of it again.
+        let have = self.pending.len() / 2 + in_device;
+        if self.skip == 0 && have + RATE as usize / 50 < self.delay {
+            self.pending.extend(std::iter::repeat_n(0.0, (self.delay - have) * 2));
+        }
         let left_out = self.skip.min(buf.len() / 2);
         self.skip -= left_out;
         let mut buf = buf[left_out * 2..].to_vec();
@@ -411,6 +423,10 @@ struct Output {
     loud: bool,
     dry: Option<std::time::Instant>,
     starting: Option<std::time::Instant>,
+    /// It may rest in silence: while a device plays, Windows does not let the PC sleep.
+    rests: bool,
+    resting: bool,
+    heard_at: std::time::Instant,
     dropped: usize,
     underruns: usize,
 }
@@ -421,7 +437,7 @@ unsafe impl Send for Output {}
 impl Output {
     fn open(device: Option<&str>) -> windows_core::Result<Output> {
         let (client, render, size) = render_client(device)?;
-        Ok(Output { client, render, size, queue: Queue::new(), rendering: false, loud: false, dry: None, starting: None, dropped: 0, underruns: 0 })
+        Ok(Output { client, render, size, queue: Queue::new(), rendering: false, loud: false, dry: None, starting: None, rests: true, resting: false, heard_at: std::time::Instant::now(), dropped: 0, underruns: 0 })
     }
 
     fn in_device(&self) -> windows_core::Result<usize> {
@@ -433,6 +449,25 @@ impl Output {
         self.dropped += self.queue.drop_excess();
         let pending = &mut self.queue.pending;
         let padding = unsafe { self.client.GetCurrentPadding()? };
+        let audible = |x: &f32| x.abs() > 1e-5;
+        if self.rests && (self.resting || self.heard_at.elapsed() >= REST_AFTER) {
+            let sound = pending.iter().any(audible);
+            unsafe {
+                if sound && self.resting {
+                    self.client.Start()?;
+                } else if !sound && !self.resting {
+                    self.client.Stop()?;
+                    self.client.Reset()?;
+                }
+            }
+            self.resting = !sound;
+            if self.resting {
+                pending.clear();
+                self.rendering = false;
+                return Ok(true);
+            }
+            self.heard_at = std::time::Instant::now();
+        }
         if self.rendering && padding == 0 {
             self.dry = Some(std::time::Instant::now());
             self.rendering = false; // count each gap once, not every pass until sound returns
@@ -449,9 +484,11 @@ impl Output {
         let free = self.size.saturating_sub(padding);
         let n = free.min((pending.len() / 2) as u32);
         if n > 0 {
-            let audible = |x: &f32| x.abs() > 1e-5;
             let was = std::mem::replace(&mut self.loud, pending.range(..n as usize * 2).rev().take(480).any(audible));
             let goes_on = pending.range(..n as usize * 2).take(480).any(audible);
+            if self.loud || goes_on {
+                self.heard_at = std::time::Instant::now();
+            }
             unsafe {
                 let out = self.render.GetBuffer(n)? as *mut f32;
                 for (i, s) in pending.drain(..n as usize * 2).enumerate() {
@@ -481,6 +518,7 @@ struct Slot {
     out: Option<Output>,
     opening: Option<JoinHandle<windows_core::Result<Output>>>,
     tried: Option<std::time::Instant>,
+    failed: bool,
 }
 
 impl Slot {
@@ -490,8 +528,11 @@ impl Slot {
                 Ok(Ok(out)) => {
                     crate::lock(stats).entry(self.device.clone()).or_default().opened += 1;
                     self.out = Some(out);
+                    self.failed = false;
                 }
-                Ok(Err(err)) => log!("pipe: could not open one of two outputs: {err}"),
+                // It is tried again and again, for example while another program has the device to itself.
+                Ok(Err(err)) if !std::mem::replace(&mut self.failed, true) => log!("pipe: could not open one of two outputs, trying on: {err}"),
+                Ok(Err(_)) => {}
                 Err(_) => {}
             }
         }
@@ -551,7 +592,7 @@ fn run(source: Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Opt
             Source::Device(id) => (Some(device_capture(&id, Some(ready.0))?), None),
             Source::Made(make) => (None, Some(make)),
         };
-        let mut surround = opts.surround.then(|| crate::dsp::Surround::new(RATE as f32));
+        let mut surround = opts.surround.then(|| dsp::Surround::new(RATE as f32));
         let mut wide: Vec<f32> = Vec::new();
         // Mic monitor: a second output, kept short (low delay), no drift correction needed.
         let monitor = match &opts.monitor {
@@ -564,7 +605,12 @@ fn run(source: Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Opt
         };
         let mut mon_pending: VecDeque<f32> = VecDeque::new();
         let mut single = match several {
-            None => Some(Output::open(device)?),
+            // The mic goes on: an app listens to it all the time.
+            None => {
+                let mut out = Output::open(device)?;
+                out.rests = !is_mic;
+                Some(out)
+            }
             Some(_) => None,
         };
         let mut slots: Vec<Slot> = Vec::new();
@@ -593,7 +639,7 @@ fn run(source: Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Opt
                 slots.retain(|s| outs.iter().any(|o| o.device == s.device));
                 for o in &outs {
                     if !slots.iter().any(|s| s.device == o.device) {
-                        slots.push(Slot { device: o.device.clone(), out: None, opening: None, tried: None });
+                        slots.push(Slot { device: o.device.clone(), out: None, opening: None, tried: None, failed: false });
                     }
                 }
                 slots.iter_mut().for_each(|slot| slot.look(&s.stats));
@@ -895,7 +941,7 @@ pub mod tests {
     }
 
     use super::{Options, Pipe, Source};
-    use crate::dsp::{Band, Eq, Filter};
+    use dsp::{Band, Eq, Filter};
 
     /// Two programs play 200 and 4000 Hz, one left and one right, each through a pipe with a curve of its own. The
     /// second is started by the first, as a game by its launcher.
@@ -1034,5 +1080,14 @@ pub mod tests {
         (0..400).for_each(|ms| d.tick((ms % 10 == 0).then_some(&one[..]), 1.0, 9600));
         let first = d.played.iter().position(|x| *x > 0.01).unwrap() / 48;
         assert!((200..235).contains(&first), "{first} ms");
+        // A pause shorter than the delay: what follows is as late as before, not earlier for minutes.
+        for pause in [50, 120, 190] {
+            let mut d = Device::new(48_000.0);
+            (0..1000).for_each(|ms| d.tick((ms % 10 == 0).then_some(&one[..]), 1.0, 9600));
+            (0..pause).for_each(|_| d.tick(None, 1.0, 9600));
+            (0..100).for_each(|ms| d.tick((ms % 10 == 0).then_some(&one[..]), 1.0, 9600));
+            let late = (d.queue.pending.len() / 2 + d.has.len()) / 48;
+            assert!((195..245).contains(&late), "{late} ms after a pause of {pause}");
+        }
     }
 }

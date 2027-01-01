@@ -26,7 +26,7 @@ that through `IAudioPolicyConfigFactory`, an interface Windows does not document
 ## EQ without a driver
 
 Muting an app also silences what can be captured from it, so apps on the EQ play into a device nobody hears
-(Steam Streaming Speakers). `src/pipe.rs` captures each app from there, runs the EQ (`src/dsp.rs`) and plays it
+(Steam Streaming Speakers). `src/pipe.rs` captures each app from there, runs the EQ (`dsp/src/lib.rs`) and plays it
 on the channel's real device. This adds 40-50 ms. A sound starts with 20 ms in hand and everything ready goes to the
 device at once, so a busy PC does not make it crackle; `eq.gaps` in the state counts gaps that could be heard.
 
@@ -41,6 +41,11 @@ needs the presets (EQ) on.
 
 If open-sonar stopped, those apps would be silent. So quitting and shutting down move them back first, and a
 watchdog restarts the program after a crash.
+
+An output that has been silent for a minute is stopped, and started again with the next sound: while one plays, even
+silence, Windows does not let the PC sleep.
+
+The sound processing is a crate of its own (`dsp/`), built for speed; the rest is built for size.
 
 The mic needs a virtual microphone for other apps to pick: VB-Cable.
 
