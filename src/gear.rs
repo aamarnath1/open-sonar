@@ -503,15 +503,20 @@ fn command(b: &Board, op: u8) -> u8 {
 
 /// Send a frame (as a feature or an output report) and read the keyboard's answer: command, 0 = accepted.
 fn send(b: &Board, h: &Hid, frame: &[u8], feature: bool) -> Result<(), String> {
+    send_tries(b, h, frame, feature).map(|_| ())
+}
+
+/// The same, and how many tries it took.
+fn send_tries(b: &Board, h: &Hid, frame: &[u8], feature: bool) -> Result<u32, String> {
     let _one = crate::lock(&TALK);
     let mut error = String::new();
-    for _ in 0..3 {
+    for n in 1..=3 {
         h.flush();
         if feature { h.feature(frame) } else { h.write(frame) }.map_err(|()| "the keyboard refused the report".to_string())?;
         error = match h.reply(frame[0]) {
             Ok(r) if r.get(1).is_some_and(|&e| e != 0) => format!("the keyboard answered error {:02x}", r[1]),
             Err(()) if wireless(b) => "the keyboard did not answer".into(),
-            _ => return Ok(()), // the other models may not answer
+            _ => return Ok(n), // the other models may not answer
         };
     }
     Err(error)
@@ -848,6 +853,67 @@ fn watch(state: &State) {
     }
 }
 
+/// The keyboard of the hands-on tests (bench.rs), through the link it answers on. Only the one model that
+/// rapid trigger is published for, and only commands this file already has.
+pub struct TestKeyboard {
+    pub name: String,
+    board: &'static Board,
+    hid: Hid,
+}
+
+impl TestKeyboard {
+    pub fn open() -> Option<TestKeyboard> {
+        let all = hid::interfaces();
+        let ids: Vec<u16> = all.iter().map(|i| i.pid).collect();
+        rows(&ids).into_iter().filter(|b| has_rapid(b)).find_map(|board| {
+            let hid = open(board, &all)?;
+            battery(board, &hid)?;
+            let name = all.iter().filter(|i| i.pid == board.pid).find_map(|i| hid::product_name(&i.path))?;
+            Some(TestKeyboard { name: name.trim_start_matches("SteelSeries ").to_string(), board, hid })
+        })
+    }
+
+    pub fn radio(&self) -> bool {
+        self.board.family == Family::Radio
+    }
+
+    pub fn battery(&self) -> Option<(u8, bool)> {
+        battery(self.board, &self.hid)
+    }
+
+    /// A rainbow over the keys, `step` further along. Every step is equally bright.
+    pub fn rainbow(&self, step: usize) -> Result<u32, String> {
+        send_tries(self.board, &self.hid, &light_frame(self.board, &rainbow(&light_keys(self.board), step)), true)
+    }
+
+    /// Rapid trigger for these keys (tenths of a mm), off for all others.
+    pub fn rapid(&self, set: &BTreeMap<u8, u8>) -> Result<(), String> {
+        rapid_frames(self.board, set).iter().try_for_each(|f| send(self.board, &self.hid, f, true))
+    }
+
+    /// The colors of a profile again, as `watch` sends them: bright, because the keyboard dims them itself.
+    pub fn colors(&self, light: Option<&Light>) -> Result<(), String> {
+        let light = light.map(|l| Light { brightness: 100, ..l.clone() });
+        apply(self.board, &self.hid, &Sent { light, ..Default::default() }, (true, false), &BTreeMap::new())
+    }
+
+    /// Its screen, over a connection of its own.
+    pub fn screen(&self) -> Option<ScreenLink> {
+        Some(ScreenLink { pid: self.board.pid, board: self.board, hid: open(self.board, &hid::interfaces())?, commands: screen_commands(self.board)? })
+    }
+}
+
+fn rainbow(keys: &[u8], step: usize) -> Light {
+    let color = |i: usize| {
+        // Two neighbours of red, green and blue share 255 between them.
+        let at = (i * 9 + step * 6) % 765;
+        let mut c = [0u8; 3];
+        (c[at / 255], c[(at / 255 + 1) % 3]) = (255 - (at % 255) as u8, (at % 255) as u8);
+        format!("{:02x}{:02x}{:02x}", c[0], c[1], c[2])
+    };
+    Light { brightness: 100, keys: keys.iter().enumerate().map(|(i, k)| (*k, color(i))).collect() }
+}
+
 /// For `open-sonar gear`: print what is plugged in (reads only).
 pub fn print() {
     let all = hid::interfaces();
@@ -1119,6 +1185,17 @@ mod tests {
         assert_eq!(screen_id(&g), Some(0x1644));
         g.link = Some("cable");
         assert_eq!(screen_id(&g), Some(0x1646));
+    }
+
+    #[test]
+    fn a_moving_rainbow_is_as_bright_as_a_still_one() {
+        let keys = light_keys(by_pid(0x1644));
+        let (a, b) = (rainbow(&keys, 0), rainbow(&keys, 1));
+        assert!(a.keys.len() == keys.len() && a.keys.iter().zip(&b.keys).all(|(x, y)| x != y), "every key changes");
+        for step in [0, 1, 77, 100_000] {
+            let l = rainbow(&keys, step);
+            assert!(keys.iter().all(|k| l.rgb(*k).iter().map(|c| *c as u32).sum::<u32>() == 255), "step {step}");
+        }
     }
 
     #[test]

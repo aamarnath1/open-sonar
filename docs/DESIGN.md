@@ -42,7 +42,8 @@ The mic needs a virtual microphone for other apps to pick: VB-Cable.
 ## SteelSeries devices
 
 `src/hid.rs` is the USB layer, `src/gear.rs` keyboards and recognition, `src/headset.rs` the headset,
-`src/screen.rs` the keyboard's screen. The commands are in [GEAR.md](GEAR.md).
+`src/screen.rs` the keyboard's screen. The commands are in [GEAR.md](GEAR.md). `src/bench.rs` has the hands-on tests
+(`open-sonar-cli test`, [HANDS-ON.md](HANDS-ON.md)) and `src/headset_eq.rs` the EQ stored in the headset, which only they use so far.
 
 - Settings live in open-sonar's own config and are sent again when a device comes back. It writes no profiles
   into a device's own memory.
