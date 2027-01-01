@@ -435,6 +435,8 @@ impl Engine {
             let st = crate::lock(&self.state);
             (st.headset.clone(), channel_eqs(&cfg, &st.profiles), app_eqs(&cfg, &st.profiles))
         };
+        let default_name = self.audio.default_id(eRender, eConsole).and_then(|d| out_names.get(&d).cloned());
+        let dial = |ch: &str, dev: Option<&String>| chatmix(ch, dev.map_or(default_name.as_ref(), |d| out_names.get(d)), headset.as_ref());
         let captures = sink.is_some() && crate::loopback::works();
         let night = cfg.night.enabled.then_some(cfg.night.strength);
         let eq_on = |exe: &str, ch: &str, c: &Channel| eq_route(cfg.eq, captures, own_eqs.contains_key(exe) || profiles.contains_key(ch) || !both[ch].is_empty() || c.has_effects() || cfg.night.enabled, c, &out_names);
@@ -481,11 +483,10 @@ impl Engine {
                     self.pin(s, eRender, target, &cfg, &mut new_originals);
                 }
                 let app = cfg.app_volume.get(&exe).copied().unwrap_or(1.0);
-                let mix = chatmix(ch, c, headset.as_ref(), &out_names);
                 // On two devices each gets its own part of Master, after the pipe.
                 // (Not yet while it still has a pipe for one device: that one would be too loud for a moment.)
                 let two = Some(&s.device_id) == sink.as_ref() && !both[ch].is_empty() && eq_on(&exe, ch, c) && self.pipes.get(&s.pid).is_none_or(|p| p.several());
-                let mut volume = app * mix * c.volume * if two { 1.0 } else { master(c.device.as_ref()) };
+                let mut volume = app * c.volume * if two { 1.0 } else { dial(ch, c.device.as_ref()) * master(c.device.as_ref()) };
                 let ducks = crate::duck::applies(&cfg.duck, ch);
                 if two {
                     comes_at.insert(s.pid, (volume, ducks));
@@ -593,8 +594,9 @@ impl Engine {
         let sink_channels = if cfg.surround { sink.as_deref().and_then(|id| audio::mix_channels(&self.e, id)) } else { None };
         let surround = |ch: &Option<(String, String)>| cfg.surround && !cfg.channels["game"].mono && sink_channels == Some(8) && ch.as_ref().is_some_and(|(ch, _)| ch == "game");
         let outs = |ch: &Option<(String, String)>| -> Option<Vec<crate::pipe::Out>> {
-            let list = both.get(&ch.as_ref()?.0).filter(|l| !l.is_empty())?;
-            Some(list.iter().map(|(d, o)| crate::pipe::Out { device: d.clone(), gain: if o.muted { 0.0 } else { o.volume * master(Some(d)) }, delay: o.delay as usize * crate::loopback::RATE as usize / 1000 }).collect())
+            let (name, _) = ch.as_ref()?;
+            let list = both.get(name).filter(|l| !l.is_empty())?;
+            Some(list.iter().map(|(d, o)| crate::pipe::Out { device: d.clone(), gain: if o.muted { 0.0 } else { o.volume * dial(name, Some(d)) * master(Some(d)) }, delay: o.delay as usize * crate::loopback::RATE as usize / 1000 }).collect())
         };
         // On two devices one may go or change without a break on the other, so those pipes go on.
         self.pipes.retain(|pid, p| p.alive() && want.get(pid).is_some_and(|(dev, ch)| if p.several() { outs(ch).is_some() } else { outs(ch).is_none() && &p.device == dev } && p.surround == surround(ch)));
@@ -654,7 +656,7 @@ impl Engine {
             let ch = on.then(|| (name.clone(), String::new()));
             let dev = c.device.clone().filter(|d| out_names.contains_key(d)).or_else(|| self.audio.default_id(eRender, eConsole).filter(|d| Some(d) != sink.as_ref()));
             let (outs, around) = (outs(&ch), surround(&ch));
-            let volume = if c.muted || cfg.master.muted { 0.0 } else { chatmix(&name, c, headset.as_ref(), &out_names) * c.volume * if outs.is_some() { 1.0 } else { master(dev.as_ref()) } };
+            let volume = if c.muted || cfg.master.muted { 0.0 } else { c.volume * if outs.is_some() { 1.0 } else { dial(&name, dev.as_ref()) * master(dev.as_ref()) } };
             let profile = profiles.get(&name).filter(|_| on);
             let key = if on { sound_key(c, profile, night) } else { String::new() };
             let eq = || if on { sound(c, profile, night, around) } else { crate::profiles::flat() };
@@ -1181,14 +1183,13 @@ fn runs(pid: u32, on_sink: bool, sink: &str, streams: &[(u32, &str, bool)], pare
     streams.iter().any(|(p, dev, active)| *active && (*dev == sink) == on_sink && (*p == pid || ancestors(*p, parents).any(|a| a == pid)))
 }
 
-/// ChatMix dial: Game and Chat are scaled by the headset dial, like Sonar does. Only when the
-/// channel plays straight to a real device: on Sonar's own devices GG already applies the dial.
-fn chatmix(ch: &str, c: &Channel, headset: Option<&headset::Status>, names: &HashMap<String, String>) -> f32 {
-    let Some(h) = headset.filter(|h| h.connected) else { return 1.0 };
-    let via_sonar = c.device.as_ref().and_then(|d| names.get(d)).is_some_and(|n| n.starts_with("SteelSeries Sonar"));
+/// ChatMix dial: scales Game and Chat where they play on the headset itself, not on a TV or speakers (and not on
+/// Sonar's own devices, where GG applies it). `device`: the name of the output.
+fn chatmix(ch: &str, device: Option<&String>, headset: Option<&headset::Status>) -> f32 {
+    let Some(h) = headset.filter(|h| h.connected && device.is_some_and(|n| n.contains(headset::NAME))) else { return 1.0 };
     match ch {
-        "game" if !via_sonar => h.game as f32 / 100.0,
-        "chat" if !via_sonar => h.chat as f32 / 100.0,
+        "game" => h.game as f32 / 100.0,
+        "chat" => h.chat as f32 / 100.0,
         _ => 1.0,
     }
 }
@@ -1462,19 +1463,16 @@ pub mod tests {
     }
 
     #[test]
-    fn chatmix_scales_game_and_chat_on_real_devices() {
-        let n = names();
+    fn chatmix_scales_game_and_chat_on_the_headset() {
         let dial = |game, chat, connected| headset::Status { connected, battery: 50, charging: false, game, chat, mic_muted: false, settings: Default::default() };
-        let h = dial(100, 40, true);
-        assert_eq!(chatmix("game", &on("hp"), Some(&h), &n), 1.0);
-        assert_eq!(chatmix("chat", &on("hp"), Some(&h), &n), 0.4);
-        let h = dial(25, 100, true);
-        assert_eq!(chatmix("game", &on("hp"), Some(&h), &n), 0.25);
-        assert_eq!(chatmix("chat", &on("hp"), Some(&h), &n), 1.0);
-        assert_eq!(chatmix("media", &on("hp"), Some(&h), &n), 1.0, "only game and chat");
-        assert_eq!(chatmix("game", &on("sonar-game"), Some(&h), &n), 1.0, "GG applies the dial on its devices");
-        assert_eq!(chatmix("game", &on("hp"), Some(&dial(25, 100, false)), &n), 1.0, "headset off");
-        assert_eq!(chatmix("game", &on("hp"), None, &n), 1.0, "no dongle");
+        let (hp, tv, sonar) = ("Headphones (7- Arctis Nova 7)".to_string(), "SAMSUNG (NVIDIA High Definition Audio)".to_string(), "SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)".to_string());
+        let h = dial(0, 40, true);
+        let mix = |ch, device| chatmix(ch, Some(device), Some(&h));
+        assert_eq!((mix("game", &hp), mix("chat", &hp), mix("media", &hp)), (0.0, 0.4, 1.0), "only game and chat");
+        assert_eq!((mix("game", &tv), mix("chat", &tv)), (1.0, 1.0), "the dial does not silence a TV");
+        assert_eq!(mix("game", &sonar), 1.0, "GG applies the dial on its devices");
+        assert_eq!(chatmix("game", Some(&hp), Some(&dial(25, 100, false))), 1.0, "headset off");
+        assert_eq!((chatmix("game", Some(&hp), None), chatmix("game", None, Some(&h))), (1.0, 1.0), "no dongle, no output");
     }
 
     #[test]

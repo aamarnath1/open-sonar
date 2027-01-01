@@ -227,8 +227,8 @@ Body: any of:
   channel or the profile is deleted.
 
 A key left out is left unchanged. Replies with the full state. Final session volume = `volume` ×
-channel × master × ChatMix (master is left out on the default output, where Windows applies it; ChatMix is applied only when the channel plays straight to a real
-device, not through Sonar's virtual devices).
+channel × master × ChatMix (master is left out on the default output, where Windows applies it; ChatMix is the
+headset's dial and counts only for what plays on the headset).
 
 ### `PUT /api/v1/default-channel` (stable)
 

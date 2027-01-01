@@ -924,7 +924,7 @@ function renderChannels() {
     const active = devs.find(d => d.id === c.activeDevice), activeName = active ? shortName(active.name) : "Windows default";
     const headMuted = mic && S.headset && S.headset.connected && S.headset.micMuted;
     // The dial silences a channel without moving its slider: say so.
-    const hs = S.headset, dialed = hs && hs.connected && hs[c.id] === 0 ? `Silent: the headset's ChatMix dial is all the way to ${c.id === "game" ? "Chat" : "Game"}` : "";
+    const hs = S.headset, out = active || S.outputs.find(d => d.id === S.windowsDefaults.output), dialed = hs && hs.connected && hs[c.id] === 0 && !c.second && out && /Arctis Nova 7/.test(out.name) ? `Silent: the headset's ChatMix dial is all the way to ${c.id === "game" ? "Chat" : "Game"}` : "";
     setHTML(k.sub, headMuted ? "Muted on the headset" : dialed ? "ChatMix: silent" : `${devIcon(active && active.name)}<span>${esc(activeName)}</span>`);
     k.sub.classList.toggle("bad", !!(headMuted || dialed || c.deviceMissing)); k.sub.title = dialed ? dialed : c.deviceMissing ? `The chosen device is missing, using ${activeName}` : k.sub.textContent;
     setText(k.sideSub, c.profile ? c.profile.name : "");

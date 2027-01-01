@@ -25,6 +25,9 @@ pub const PRODUCTS: [(u16, bool); 12] = [
     (0x22a5, true),
 ];
 
+/// In the Windows name of the headset's output and mic.
+pub const NAME: &str = "Arctis Nova 7";
+
 /// Saves the headset's current settings in its flash memory.
 pub const SAVE: u8 = 0x09;
 
