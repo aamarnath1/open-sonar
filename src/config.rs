@@ -76,6 +76,8 @@ pub struct Config {
     pub default_channel: Option<String>,
     /// lower-case exe name -> volume inside its channel (missing = 100%).
     pub app_volume: BTreeMap<String, f32>,
+    /// lower-case exe name -> sound profile of its own, one of its channel's (else it sounds like the channel).
+    pub app_profile: BTreeMap<String, String>,
     /// lower-case exe names the user took out of every channel: `default_channel` skips them.
     pub unrouted: BTreeSet<String>,
     /// lower-case exe names whose Windows volume open-sonar set: put back to 100% when it lets go.
@@ -712,6 +714,7 @@ impl Default for Config {
             original_pins: BTreeMap::new(),
             default_channel: None,
             app_volume: BTreeMap::new(),
+            app_profile: BTreeMap::new(),
             app_paths: BTreeMap::new(),
             profile: BTreeMap::new(),
             setups: BTreeMap::new(),

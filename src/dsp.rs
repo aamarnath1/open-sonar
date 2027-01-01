@@ -726,6 +726,28 @@ mod tests {
     }
 
     #[test]
+    fn changing_the_preset_does_not_click() {
+        // From one curve to a very different one, in the middle of a loud low tone.
+        let tone = |from: usize, n: usize| (from..from + n).flat_map(|i| [0.3 * (2.0 * PI * 60.0 * i as f32 / 48_000.0).sin(); 2]).collect::<Vec<f32>>();
+        let eq = |gain: f32| Eq::new(&[band(Filter::LowShelf, 120.0, gain), band(Filter::Peaking, 1000.0, -gain)], 0.0, 48_000.0, 2);
+        for (from, to) in [(0.0, 9.0), (9.0, -9.0), (-9.0, 6.0)] {
+            let (mut old, mut new) = (eq(from), eq(to));
+            let mut all = tone(0, 48_123);
+            old.process(&mut all);
+            let mut b = tone(48_123, 480);
+            new.take_over(old, &mut b);
+            all.extend(b);
+            let mut rest = tone(48_603, 9600);
+            new.process(&mut rest);
+            all.extend(rest);
+            // The steepest step of the louder of the two tones, and a little for the change itself.
+            let steepest = 0.3 * 10f32.powf(from.max(to) / 20.0) * 2.0 * PI * 60.0 / 48_000.0;
+            let jump = all.windows(3).skip(90_000).fold(0f32, |m, w| m.max((w[2] - w[0]).abs()));
+            assert!(jump < steepest * 1.5, "{from} to {to}: {jump} against {steepest}");
+        }
+    }
+
+    #[test]
     fn boost_is_in_db() {
         let mut x = vec![0.1; 200];
         Eq::new(&[], 0.0, 48_000.0, 2).with_boost(6.0).process(&mut x);

@@ -313,9 +313,18 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             let exe = exe.to_lowercase();
             {
                 let mut st = crate::lock(&state);
+                let own = change.get("profile").map(text_or_null).transpose()?;
+                if let Some(Some(id)) = own {
+                    let ch = change.get("channel").map_or_else(|| st.config.rules.get(&exe).map(String::as_str), Value::as_str);
+                    if !st.profiles.iter().any(|p| Some(p.channel.as_str()) == ch && p.id == id) {
+                        return Err((404, "no such profile on this app's channel".into()));
+                    }
+                }
                 match change.get("channel").map(text_or_null).transpose()? {
                     Some(Some(ch)) if OUTPUT_CHANNELS.contains(&ch) => {
-                        st.config.rules.insert(exe.clone(), ch.to_string());
+                        if st.config.rules.insert(exe.clone(), ch.to_string()).is_some_and(|old| old != ch) {
+                            st.config.app_profile.remove(&exe); // profiles belong to a channel
+                        }
                         st.config.plays_apart.remove(&exe);
                         st.config.auto_rules.get_or_insert_default().remove(&exe);
                         st.config.unrouted.remove(&exe);
@@ -323,6 +332,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                     Some(Some(_)) => return Err(bad("channel must be game, chat, media or aux")),
                     Some(None) => {
                         st.config.rules.remove(&exe);
+                        st.config.app_profile.remove(&exe);
                         st.config.unrouted.insert(exe.clone());
                     }
                     None => {}
@@ -332,8 +342,13 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                     if v >= 1.0 {
                         st.config.app_volume.remove(&exe);
                     } else {
-                        st.config.app_volume.insert(exe, v);
+                        st.config.app_volume.insert(exe.clone(), v);
                     }
+                }
+                match own {
+                    Some(Some(id)) => drop(st.config.app_profile.insert(exe, id.to_string())),
+                    Some(None) => drop(st.config.app_profile.remove(&exe)),
+                    None => {}
                 }
                 st.config.save();
             }
@@ -347,6 +362,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
                 st.config.rules.remove(&exe);
                 st.config.auto_rules.get_or_insert_default().remove(&exe);
                 st.config.app_volume.remove(&exe);
+                st.config.app_profile.remove(&exe);
                 st.config.unrouted.remove(&exe);
                 st.config.save();
             }
@@ -435,6 +451,7 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             if let Some(m) = st.config.device_profiles.get_mut(*ch) {
                 m.retain(|_, p| p != id);
             }
+            st.config.app_profile.retain(|_, p| p != id);
             st.config.save();
             crate::profiles::save(&st.profiles);
             drop(st);
@@ -1198,6 +1215,12 @@ fn state_json(state: &State) -> Value {
         a.remembered = c.remembers(&exe);
     }
     apps.retain(|a| a.channel.is_some() || !a.device.is_empty()); // closed and just forgotten
+    let apps: Vec<Value> = apps.iter().map(|a| {
+        let mut v = json!(a);
+        let own = c.app_profile.get(&a.exe.to_lowercase()).and_then(|id| st.profiles.iter().find(|p| Some(&p.channel) == a.channel.as_ref() && &p.id == id));
+        v["profile"] = json!(own.map(|p| json!({ "id": p.id, "name": p.name })));
+        v
+    }).collect();
     json!({
         "enabled": c.enabled,
         "channels": channels,
@@ -1469,6 +1492,30 @@ mod tests {
         let (_, v) = call(&s, Method::Put, "/api/v1/default-channel", r#"{"channel": null}"#);
         assert_eq!(v["defaultChannel"], Value::Null);
         assert_eq!(call(&s, Method::Put, "/api/v1/default-channel", r#"{"channel": "mic"}"#).0, 400);
+    }
+
+    #[test]
+    fn an_app_gets_a_profile_of_its_channel() {
+        let s = state();
+        let put = |body: &str| call(&s, Method::Put, "/api/v1/apps/Game.exe", body);
+        assert_eq!(put(r#"{"profile": "user-1"}"#).0, 404, "it is in no channel");
+        assert_eq!(put(r#"{"channel": "game", "profile": "user-1"}"#).0, 404, "a profile of Media");
+        assert!(crate::lock(&s).config.rules.is_empty(), "a refused change changes nothing");
+        let of = |v: &Value| v["apps"].as_array().unwrap().iter().find(|a| a["exe"] == "Game.exe").map(|a| a["profile"].clone());
+        crate::lock(&s).snapshot.apps = vec![crate::engine::AppInfo {
+            exe: "Game.exe".into(), name: "Game".into(), channel: None, device: "Speakers".into(), playing: true, volume: 1.0, muted: false, app_volume: 1.0, remembered: false,
+        }];
+        let (code, v) = put(r#"{"channel": "media", "profile": "user-1"}"#);
+        assert_eq!((code, of(&v)), (200, Some(json!({ "id": "user-1", "name": "user-1" }))));
+        assert_eq!(of(&put(r#"{"channel": "media", "volume": 0.5}"#).1), Some(json!({ "id": "user-1", "name": "user-1" })), "still there");
+        assert_eq!(of(&put(r#"{"profile": null}"#).1), Some(Value::Null));
+        put(r#"{"profile": "user-1"}"#);
+        assert_eq!(of(&put(r#"{"channel": "aux"}"#).1), Some(Value::Null), "another channel: like that channel");
+        assert!(crate::lock(&s).config.app_profile.is_empty());
+        put(r#"{"channel": "media", "profile": "user-1"}"#);
+        call(&s, Method::Delete, "/api/v1/profiles/media/user-1", "");
+        assert!(crate::lock(&s).config.app_profile.is_empty(), "deleted: like the channel");
+        assert_eq!(put(r#"{"profile": 3}"#).0, 400);
     }
 
     #[test]

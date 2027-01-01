@@ -84,6 +84,8 @@ Everything the mixer page shows. Poll every 1-2 s.
   - `playing` (added 2026-12-30): a stream is running right now.
   - `volume` / `muted`: the app's actual Windows session values (after open-sonar's math).
   - `app_volume`: the user's per-app level inside its channel.
+  - `profile` (added 2026-12-31): `{id, name}` of the sound profile the app has for itself, else `null`: it sounds like
+    its channel.
   - `remembered` (added 2026-12-30): the user placed the app or set its volume. `false` = it only joined
     the channel for new apps; clients can leave those out once they are closed.
 - `headset`: `null` when no Nova 7 dongle is plugged in.
@@ -206,6 +208,9 @@ Body: any of:
 - `"channel": "game" | "chat" | "media" | "aux" | null` (`null` = remove from its
   channel; it then also stays out of the channel for new apps)
 - `"volume": 0.0-1.0` (per-app level inside the channel; 1.0 = follow the channel)
+- `"profile": "<profile id>" | null` (added 2026-12-31): a sound profile for this app alone, one of its channel's; 404 for
+  any other. It comes before the one for the device and the channel's own, and is forgotten when the app moves to another
+  channel or the profile is deleted.
 
 A key left out is left unchanged. Replies with the full state. Final session volume = `volume` ×
 channel × master × ChatMix (master is left out on the default output, where Windows applies it; ChatMix is applied only when the channel plays straight to a real

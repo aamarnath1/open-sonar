@@ -22,7 +22,7 @@ guess. **Missing yours? [Open an issue](https://github.com/aamarnath1/open-sonar
 | Settings that stay after an update | Have |
 | An exact battery level, on screen too | Have |
 | Control from a Stream Deck or by hotkey | Part: hotkeys and an HTTP API. A Stream Deck plugin: planned |
-| Changing the sound per game by itself | Planned |
+| Changing the sound per game by itself | Have |
 | A richer keyboard screen | Have |
 | On-screen colors that match the keys | Planned: a color calibration |
 | A macro recorder that works | Planned, phase 4 |
@@ -164,7 +164,7 @@ From a look at what other apps do and what their users ask for (2026-12-30).
 Sound:
 - [x] Drag the EQ curve instead of ten sliders, with plain names (rumble, warmth, voices, footsteps, sparkle).
 - [ ] Hold to hear the original, at the same loudness.
-- [ ] A sound per game that switches by itself, like keyboard profiles do.
+- [x] A preset per game, whether or not it is in front.
 - [ ] A light when a sound is turned down to avoid clipping.
 - [ ] Import headphone corrections in AutoEq's text format.
 - [ ] Record and replay five seconds of the mic, before and after.

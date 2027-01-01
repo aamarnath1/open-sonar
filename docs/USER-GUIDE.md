@@ -49,6 +49,11 @@ an icon and a name for each of your devices.
   quieter, sideways for the pitch. The names under it say what is where (rumble, bass, warmth, voices, footsteps,
   detail, sparkle). Double-click puts a point back to 0. A ready-made preset stays as it is: your change becomes your
   own copy, which you can rename.
+- **A preset per game**: under Apps, each app has **Sounds like Game** (or its channel). Choose a preset there and only
+  that app gets it, whenever it plays, in front or not. It comes before the preset for the device and the channel's.
+  **Edit** next to it changes that app's sound; the editor always says whose sound you change. An app that is playing may switch
+  only when it opens its sound again. If a launcher and the game it started have different presets, the
+  launcher plays without one until the game is closed.
 - **+ New preset** (top of the preset list) makes one of your own from what you hear now: name it, and change it.
 - **Share** copies a preset as a code. **Add from a share code** (at the end of the preset list) shows the curve before you
   keep it. Color themes have the same in My gear. Nothing is uploaded.
