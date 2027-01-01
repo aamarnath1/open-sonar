@@ -118,6 +118,7 @@ pub struct Pipe {
     pid: Option<u32>,
     /// Volume applied here (f32 bits): 1, except for apps that Windows' volume does not reach.
     volume: Arc<AtomicU32>,
+    level: Arc<Level>,
     eq: Arc<Mutex<Option<Eq>>>,
     thread: Option<JoinHandle<()>>,
     /// Output device id (None = Windows default) and EQ identity, to spot changes.
@@ -129,6 +130,13 @@ pub struct Pipe {
     pub surround: bool,
     /// Plays on several devices (see `Options::outs`).
     outs: Option<Arc<Several>>,
+}
+
+/// The volume that captured sound has already, for night mode (see `Eq::comes_at`).
+struct Level {
+    volume: AtomicU32,
+    /// Ducking comes on top, which changes faster than the engine looks.
+    ducks: AtomicBool,
 }
 
 #[derive(Default)]
@@ -149,21 +157,28 @@ impl Pipe {
             crate::lock(&HEARD).insert(pid, heard.clone());
         }
         let v = volume.clone();
+        let level = Arc::new(Level { volume: AtomicU32::new(1f32.to_bits()), ducks: AtomicBool::new(false) });
+        let l = level.clone();
         let outs = opts.outs.take().map(|o| Arc::new(Several { outs: Mutex::new(o), ..Default::default() }));
         let several = outs.clone();
         let (monitor, surround) = (opts.monitor.as_ref().map(|(dev, _)| dev.clone()), opts.surround);
         let thread = std::thread::Builder::new().name("eq sound".into()).spawn(move || {
-            if let Err(err) = run(source, d.as_deref(), &s, &e, &opts, &v, &heard, several.as_deref()) {
+            if let Err(err) = run(source, d.as_deref(), &s, &e, &opts, &v, &l, &heard, several.as_deref()) {
                 if opts.surround || opts.monitor.is_some() || several.is_some() {
                     log!("pipe ended: {err}");
                 }
             }
         });
-        Pipe { stop, pid, volume, eq: slot, thread: thread.ok(), device, key, monitor, surround, outs }
+        Pipe { stop, pid, volume, level, eq: slot, thread: thread.ok(), device, key, monitor, surround, outs }
     }
 
     pub fn set_volume(&self, volume: f32) {
         self.volume.store(volume.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn comes_at(&self, volume: f32, ducks: bool) {
+        self.level.volume.store(volume.to_bits(), Ordering::Relaxed);
+        self.level.ducks.store(ducks, Ordering::Relaxed);
     }
 
     pub fn set_eq(&mut self, eq: Eq, key: String) {
@@ -512,7 +527,7 @@ impl Slot {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run(source: Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Option<Eq>>, opts: &Options, volume: &AtomicU32, heard: &AtomicU32, several: Option<&Several>) -> windows_core::Result<()> {
+fn run(source: Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Option<Eq>>, opts: &Options, volume: &AtomicU32, outside: &Level, heard: &AtomicU32, several: Option<&Several>) -> windows_core::Result<()> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         // Audio thread priority: on a busy PC a normal thread wakes up too late and the sound breaks.
@@ -630,6 +645,7 @@ fn run(source: Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Opt
                 let now = f32::from_bits(volume.load(Ordering::Relaxed));
                 if level > 0.0 {
                     fade(&mut buf, gain, now);
+                    eq.comes_at(f32::from_bits(outside.volume.load(Ordering::Relaxed)) * if outside.ducks.load(Ordering::Relaxed) { crate::duck::gain() } else { 1.0 });
                     match leaving.take() {
                         Some(old) => eq.take_over(old, &mut buf),
                         None => eq.process(&mut buf),
@@ -704,7 +720,7 @@ fn run(source: Source, device: Option<&str>, stop: &AtomicBool, slot: &Mutex<Opt
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     #[test]
     fn volume_changes_without_a_jump() {
         let mut b = vec![1.0; 960];
@@ -818,7 +834,7 @@ mod tests {
     }
 
     /// What this process plays, captured for a while: level of the left and right side at `hz`.
-    fn listen(ms: u64, hz: &[f32]) -> Vec<[f32; 2]> {
+    pub fn listen(ms: u64, hz: &[f32]) -> Vec<[f32; 2]> {
         let (client, capture) = crate::loopback::open(std::process::id()).unwrap();
         let mut all: Vec<f32> = Vec::new();
         unsafe {

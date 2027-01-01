@@ -105,6 +105,7 @@ pub struct Eq {
     stages: Vec<Biquad>,
     channels: usize,
     agc: Option<Agc>,
+    night: Option<Night>,
     denoise: Option<Denoise>,
     gate: Option<Gate>,
     impact: Option<Impact>,
@@ -118,7 +119,7 @@ pub struct Eq {
 impl Eq {
     pub fn new(bands: &[Band], gain_db: f32, rate: f32, channels: usize) -> Eq {
         let stages = bands.iter().filter(|b| b.enabled && (b.gain != 0.0 || matches!(b.filter, Filter::LowPass | Filter::HighPass))).map(|b| Biquad::new(b, rate, channels)).collect();
-        Eq { gain: 10f32.powf(gain_db / 20.0), stages, channels, agc: None, denoise: None, gate: None, impact: None, spatial: None, boost: 1.0, mono: false, sides: [1.0; 2] }
+        Eq { gain: 10f32.powf(gain_db / 20.0), stages, channels, agc: None, night: None, denoise: None, gate: None, impact: None, spatial: None, boost: 1.0, mono: false, sides: [1.0; 2] }
     }
 
     /// Add voice noise suppression (RNNoise) first in the chain; `amount` 0..1 mixes it in.
@@ -162,6 +163,9 @@ impl Eq {
         if let (Some(new), Some(old)) = (&mut self.agc, &old.agc) {
             (new.gain, new.power) = (old.gain, old.power);
         }
+        if let (Some(new), Some(old)) = (&mut self.night, &old.night) {
+            (new.power, new.db, new.volume) = (old.power, old.db, old.volume);
+        }
         if let (Some(new), Some(old)) = (&mut self.gate, &old.gate) {
             (new.gain, new.env, new.held) = (old.gain, old.env, old.held);
         }
@@ -198,6 +202,20 @@ impl Eq {
         self
     }
 
+    /// Night mode, `strength` 0..1, in the place of the automatic level.
+    pub fn with_night(mut self, strength: f32, rate: f32) -> Eq {
+        self.agc = None;
+        self.night = Some(Night::new(strength, rate, self.channels));
+        self
+    }
+
+    /// The volume the sound already has when it comes here: night mode must not work against a volume slider.
+    pub fn comes_at(&mut self, volume: f32) {
+        if let Some(n) = &mut self.night {
+            n.volume = volume.max(0.001);
+        }
+    }
+
     pub fn process(&mut self, samples: &mut [f32]) {
         if let Some(i) = &mut self.impact {
             i.process(samples);
@@ -219,6 +237,9 @@ impl Eq {
         }
         if let Some(agc) = &mut self.agc {
             agc.process(samples);
+        }
+        if let Some(n) = &mut self.night {
+            n.process(samples);
         }
         if let Some(s) = &mut self.spatial {
             s.process(samples);
@@ -545,6 +566,49 @@ impl Agc {
     }
 }
 
+/// Night mode: brings every sound closer to one level at once, quiet ones up and loud ones down. At full strength
+/// 30 dB become 9. Below -50 dBFS it does less and less, and nothing at -60: hiss stays where it is.
+pub struct Night {
+    slope: f32,
+    power: f32,
+    /// What it does now.
+    db: f32,
+    fast: f32,
+    fall: f32,
+    rise: f32,
+    volume: f32,
+    channels: usize,
+}
+
+impl Night {
+    /// dBFS (RMS) that stays as it is.
+    const LEVEL: f32 = -20.0;
+
+    pub fn new(strength: f32, rate: f32, channels: usize) -> Night {
+        let coef = |s: f32| 1.0 - (-1.0 / (s * rate)).exp();
+        Night { slope: 0.7 * strength.clamp(0.0, 1.0), power: 0.0, db: 0.0, fast: coef(0.005), fall: coef(0.03), rise: coef(0.12), volume: 1.0, channels }
+    }
+
+    pub fn process(&mut self, samples: &mut [f32]) {
+        let scale = 1.0 / (self.volume * self.volume * self.channels as f32);
+        for frame in samples.chunks_exact_mut(self.channels) {
+            let p = frame.iter().map(|x| x * x).sum::<f32>() * scale;
+            self.power += (p - self.power) * if p > self.power { self.fast } else { self.fall };
+            let level = 10.0 * (self.power + 1e-12).log10();
+            let mut db = (Self::LEVEL - level) * self.slope;
+            if db > 0.0 {
+                db *= ((level + 60.0) / 10.0).clamp(0.0, 1.0);
+            }
+            // Down at once, up a little slower: so a low tone does not make it flutter.
+            self.db += (db - self.db) * if db < self.db { self.fast } else { self.rise };
+            let gain = 10f32.powf(self.db / 20.0);
+            for s in frame {
+                *s *= gain;
+            }
+        }
+    }
+}
+
 /// Peak limiter: instant gain drop when a sample would pass `ceiling`, ~50 ms recovery.
 /// Keeps boosted profiles (e.g. +12 dB overall gain) from clipping.
 pub struct Limiter {
@@ -807,6 +871,78 @@ mod tests {
         let rms = |x: &[f32]| 10.0 * (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).log10();
         let jump = rms(&c) - rms(&a[a.len() - 9600..]);
         assert!(jump.abs() < 0.3, "{jump} dB");
+    }
+
+    /// Noise at a level (dBFS RMS), stereo, the same every time.
+    fn noise(db: f32, n: usize, seed: &mut u32) -> Vec<f32> {
+        let a = 10f32.powf(db / 20.0) * 3f32.sqrt();
+        (0..n * 2).map(|_| { *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); a * ((*seed >> 16) as f32 / 32_768.0 - 1.0) }).collect()
+    }
+
+    fn rms_db(x: &[f32]) -> f32 {
+        10.0 * (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).log10()
+    }
+
+    #[test]
+    fn night_mode_brings_loud_and_quiet_together_but_not_hiss() {
+        let second = 48_000;
+        for (loud, quiet) in [(-10.0, -40.0), (-16.0, -46.0), (-5.0, -35.0)] {
+            let mut seed = 1;
+            let mut eq = Eq::new(&[], 0.0, 48_000.0, 2).with_night(1.0, 48_000.0);
+            // Loud and quiet by turns, a second each; the last half of each is how loud it ends up.
+            let ends = [loud, quiet, loud, quiet].map(|db| { let mut x = noise(db, second, &mut seed); x.chunks_mut(960).for_each(|c| eq.process(c)); rms_db(&x[second..]) });
+            assert!((ends[2] - ends[3]).abs() < 12.0 && ends[2] > ends[3], "{ends:?}");
+            assert!(ends[3] > quiet + 5.0 && ends[2] < loud, "quiet up, loud down: {ends:?}");
+        }
+        let change = |db: f32, strength: f32| { let mut x = noise(db, second, &mut 7); Eq::new(&[], 0.0, 48_000.0, 2).with_night(strength, 48_000.0).process(&mut x); rms_db(&x[second..]) - db };
+        assert!(change(-62.0, 1.0) < 0.5 && change(-75.0, 1.0) < 0.1, "hiss: {} {}", change(-62.0, 1.0), change(-75.0, 1.0));
+        assert!(change(-40.0, 0.5) > 4.0 && change(-40.0, 0.5) < change(-40.0, 1.0) - 4.0, "strength");
+        assert!(change(-40.0, 0.0).abs() < 0.1);
+        // A low tone stays a tone: what is not 50 Hz is at least 30 dB below it.
+        let mut bass: Vec<f32> = (0..48_000).flat_map(|i| [0.2 * (2.0 * PI * 50.0 * i as f32 / 48_000.0).sin(); 2]).collect();
+        Eq::new(&[], 0.0, 48_000.0, 2).with_night(1.0, 48_000.0).process(&mut bass);
+        let (mut re, mut im, mut all) = (0f64, 0f64, 0f64);
+        for (i, f) in bass.chunks(2).enumerate().skip(24_000) { let (w, x) = (std::f64::consts::TAU * (i % 960) as f64 / 960.0, f[0] as f64); (re, im, all) = (re + x * w.cos(), im + x * w.sin(), all + x * x / 24_000.0); }
+        let tone = (re * re + im * im) / 24_000f64.powi(2) * 2.0;
+        assert!(10.0 * ((all - tone) / all).log10() < -30.0, "{} dB", 10.0 * ((all - tone) / all).log10());
+        let mut silence = vec![0.0; 9600];
+        Eq::new(&[], 0.0, 48_000.0, 2).with_night(1.0, 48_000.0).process(&mut silence);
+        assert!(silence.iter().all(|x| *x == 0.0));
+    }
+
+    #[test]
+    fn night_mode_is_right_away_and_the_limiter_catches_the_start() {
+        let mut seed = 1;
+        let (mut eq, mut limiter) = (Eq::new(&[], 0.0, 48_000.0, 2).with_night(1.0, 48_000.0), Limiter::new(48_000.0, 2));
+        let mut x = noise(-42.0, 48_000, &mut seed);
+        eq.process(&mut x);
+        let mut bang = noise(-6.0, 48_000, &mut seed);
+        eq.process(&mut bang);
+        limiter.process(&mut bang);
+        assert!(bang.iter().all(|x| x.abs() <= Limiter::CEILING + 1e-6));
+        let (soon, later) = (rms_db(&bang[2 * 1440..2 * 2880]), rms_db(&bang[48_000..]));
+        assert!(soon < later + 1.0 && soon > later - 4.0, "down within 30 ms: {soon} {later}");
+        let mut after = noise(-42.0, 48_000, &mut seed);
+        eq.process(&mut after);
+        assert!(rms_db(&after[48_000..]) > -32.0, "and up again within half a second");
+    }
+
+    #[test]
+    fn night_mode_leaves_volume_and_edits_alone() {
+        // Half the volume stays half as loud, although the sound gets here quieter.
+        let run = |volume: f32| { let mut x = noise(-35.0, 48_000, &mut 3); x.iter_mut().for_each(|v| *v *= volume); let mut eq = Eq::new(&[], 0.0, 48_000.0, 2).with_night(1.0, 48_000.0); eq.comes_at(volume); eq.process(&mut x); rms_db(&x[48_000..]) };
+        assert!((run(1.0) - run(0.5) - 6.02).abs() < 0.1, "{} {}", run(1.0), run(0.5));
+        // An edit in the middle of a quiet part makes no jump.
+        let eq = |gain: f32| Eq::new(&[band(Filter::Peaking, 60.0, gain)], 0.0, 48_000.0, 2).with_night(1.0, 48_000.0);
+        let mut seed = 5;
+        let (mut old, mut new) = (eq(0.5), eq(1.0));
+        let mut a = noise(-40.0, 48_000, &mut seed);
+        old.process(&mut a);
+        let (mut b, mut c) = (noise(-40.0, 480, &mut seed), noise(-40.0, 4800, &mut seed));
+        new.take_over(old, &mut b);
+        new.process(&mut c);
+        let all = rms_db(&a[48_000..]);
+        assert!((rms_db(&b) - all).abs() < 1.5 && (rms_db(&c) - all).abs() < 0.7, "{all} {} {}", rms_db(&b), rms_db(&c));
     }
 
     #[test]

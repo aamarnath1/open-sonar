@@ -378,6 +378,12 @@ State has `notifications: bool`. Body `{"enabled": bool}`. Tray notifications: h
 (playing on its fallback) and back, and hotkey actions (mic mute, output switch). At most one per
 kind every 30 s. Replies with the full state.
 
+### `PUT /api/v1/night` (added 2026-12-31)
+
+`{"enabled": bool, "strength": 0-100}`, either field. Night mode: in every output channel quiet sounds go up and loud ones
+down at once, each app by itself. It replaces a profile's `smartVolume` while it is on and needs the EQ on. Replies with the full
+state, which has `night` with the same fields.
+
 ### `PUT /api/v1/ducking` (stable, added 2026-12-21)
 
 State has `ducking: {"enabled", "amountDb", "threshold", "game", "active"}`. While an app in the

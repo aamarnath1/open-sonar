@@ -763,6 +763,21 @@ fn handle(state: &State, tx: &Sender<Cmd>, e: Option<&IMMDeviceEnumerator>, meth
             let _ = tx.send(Cmd::Wake);
             Ok(Reply::Json(state_json(state)))
         }
+        (Method::Put, ["api", "v1", "night"]) => {
+            let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
+            {
+                let mut st = crate::lock(state);
+                if let Some(v) = change.get("enabled").and_then(Value::as_bool) {
+                    st.config.night.enabled = v;
+                }
+                if let Some(v) = change.get("strength").and_then(Value::as_u64) {
+                    st.config.night.strength = v.min(100) as u8;
+                }
+                st.config.save();
+            }
+            let _ = tx.send(Cmd::Wake);
+            Ok(Reply::Json(state_json(state)))
+        }
         (Method::Put, ["api", "v1", "monitor"]) => {
             let change: Value = serde_json::from_str(body).map_err(|_| bad("body must be JSON"))?;
             {
@@ -1286,6 +1301,7 @@ fn state_json(state: &State) -> Value {
         "hotkeys": { "enabled": c.hotkeys_enabled, "keys": c.hotkeys, "failed": *crate::lock(&crate::hotkeys::FAILED) },
         "notifications": c.notifications,
         "monitor": { "enabled": c.monitor.enabled, "level": c.monitor.level },
+        "night": c.night,
         "trials": c.trials,
         "surround": { "enabled": c.surround, "sinkChannels": st.snapshot.sink_channels, "apps": st.snapshot.surround_apps },
         "ducking": {
@@ -1421,7 +1437,7 @@ mod tests {
         let s = state();
         let (code, v) = call(&s, Method::Get, "/api/v1/state", "");
         assert_eq!(code, 200);
-        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "shortcutLights", "deviceLooks", "autostart", "version"]));
+        assert_eq!(keys(&v), set(&["enabled", "channels", "outputs", "inputs", "apps", "pendingRestore", "defaultChannel", "eq", "headset", "mirrorHeadsetMute", "manageDefaults", "hotkeys", "notifications", "ducking", "monitor", "surround", "trials", "windowsDefaults", "sonar", "error", "keyboards", "showProfileName", "shortcutLights", "deviceLooks", "autostart", "version", "night"]));
         assert_eq!(keys(&v["windowsDefaults"]), set(&["output", "communications", "input"]));
         assert_eq!(v["sonar"], json!({ "channelsOnSonar": [], "defaultsOnSonar": false }));
         assert_eq!(keys(&v["eq"]), set(&["enabled", "available", "apps", "mic", "micAvailable", "micStatus", "gaps"]));
@@ -1509,6 +1525,15 @@ mod tests {
         for (ch, body) in [("media", r#"{"second": "nope"}"#), ("media", r#"{"second": "{0.0.1.00000000}.{in}"}"#), ("media", r#"{"outs": 3}"#), ("mic", r#"{"second": null}"#), ("master", r#"{"outs": []}"#)] {
             assert_eq!(put(ch, body).0, 400, "{ch} {body}");
         }
+    }
+
+    #[test]
+    fn night_mode_has_a_switch_and_a_strength() {
+        let s = state();
+        assert_eq!(call(&s, Method::Get, "/api/v1/state", "").1["night"], json!({ "enabled": false, "strength": 100 }), "off until turned on");
+        assert_eq!(call(&s, Method::Put, "/api/v1/night", r#"{"enabled": true}"#).1["night"], json!({ "enabled": true, "strength": 100 }));
+        assert_eq!(call(&s, Method::Put, "/api/v1/night", r#"{"strength": 400}"#).1["night"], json!({ "enabled": true, "strength": 100 }));
+        assert_eq!(call(&s, Method::Put, "/api/v1/night", r#"{"strength": 40}"#).1["night"], json!({ "enabled": true, "strength": 40 }));
     }
 
     #[test]

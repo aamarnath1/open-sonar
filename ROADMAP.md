@@ -54,7 +54,7 @@ Tried so far on one PC with a USB headset, monitors and a TV.
 - [ ] A version for speakers; it is for headphones today.
 - [x] A test sound that walks around you, with a dot on the map.
 - [x] A left/right balance, and mono for one ear.
-- [ ] Night mode: quiet sounds up, loud ones down.
+- [x] Night mode: quiet sounds up, loud ones down.
 - [ ] Headphone corrections from AutoEq.
 
 ## More devices

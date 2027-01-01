@@ -408,6 +408,8 @@ setLook(); prefersLight.onchange = setLook;
       <label class="set"><span><b>Quieter music while people talk</b><small>Lowers Media while someone talks in Chat. <span id="duckNow"></span></small></span><input type="checkbox" class="tg" id="duckOn"></label>
       <div class="set sub" id="duckMore">By <input type="range" id="duckDb" min="3" max="30" step="1" style="width:130px" aria-label="How much quieter"> <span id="duckDbOut"></span>
         <label><input type="checkbox" id="duckGame"> Game too</label></div>
+      <label class="set"><span><b>Night mode</b><small>Turns quiet sounds up and loud ones down at once, in every channel but the mic. Replaces Smart volume meanwhile. <span id="nightNote"></span></small></span><input type="checkbox" class="tg" id="nightOn"></label>
+      <div class="set sub" id="nightMore">Strength <input type="range" id="nightHow" min="10" max="100" step="5" style="width:130px" aria-label="Strength of night mode"> <span id="nightOut"></span></div>
     </section>
     <section><h3>Apps and devices</h3>
       <div class="set"><span><b>New apps go to</b><small>Where an app lands the first time it plays something.</small></span><select id="default" class="chan" aria-label="New apps go to"></select></div>
@@ -1179,6 +1181,10 @@ function renderTop() {
   setText($("version"), S.version || "");
   $("hkGrid").hidden = !(S.hotkeys && S.hotkeys.enabled); $("duckMore").hidden = !(S.ducking && S.ducking.enabled);
   if (free($("notifications"))) $("notifications").checked = !!S.notifications;
+  $("nightMore").hidden = !S.night.enabled;
+  if (free($("nightOn"))) $("nightOn").checked = S.night.enabled;
+  if (free($("nightHow"))) { $("nightHow").value = S.night.strength; setText($("nightOut"), S.night.strength + "%"); }
+  setText($("nightNote"), S.night.enabled && !S.eq.enabled ? "It needs presets and sound effects turned on." : "");
   if (S.ducking) {
     if (free($("duckOn"))) $("duckOn").checked = S.ducking.enabled;
     if (free($("duckGame"))) $("duckGame").checked = S.ducking.game;
@@ -1994,6 +2000,8 @@ for (const [action] of HOTKEYS) {
   };
 }
 guard($("hkOn")).onchange = () => act("PUT", "/api/v1/hotkeys", { enabled: $("hkOn").checked });
+guard($("nightOn")).onchange = () => act("PUT", "/api/v1/night", { enabled: $("nightOn").checked });
+{ const send = throttled(v => act("PUT", "/api/v1/night", { strength: v })); guard($("nightHow")).oninput = () => { setText($("nightOut"), $("nightHow").value + "%"); send(+$("nightHow").value); }; }
 guard($("duckOn")).onchange = () => act("PUT", "/api/v1/ducking", { enabled: $("duckOn").checked });
 guard($("duckGame")).onchange = () => act("PUT", "/api/v1/ducking", { game: $("duckGame").checked });
 { const send = throttled(v => act("PUT", "/api/v1/ducking", { amountDb: v })); guard($("duckDb")).oninput = () => { setText($("duckDbOut"), `−${$("duckDb").value} dB`); send(+$("duckDb").value); }; }
@@ -2203,7 +2211,7 @@ function extras(p) {
   if ("voiceClarity" in p) h += slider("voiceClarity", "Voice clarity", 0, 12, 0.5, p.voiceClarity, "", "# dB");
   if (p.smartVolume) h += toggle("smartVolume", "Smart volume", p.smartVolume.enabled) +
     `<label>keeps it <select data-x="smartVolume" data-part="loudness">${[["quiet", "low (late at night)"], ["balanced", "medium"], ["loud", "high"]].map(([v, n]) => `<option value="${v}" ${v === p.smartVolume.loudness ? "selected" : ""}>${n}</option>`).join("")}</select></label>` +
-    why("Turns quiet parts up and loud parts down over a few seconds, so everything ends up about as loud. Good for films and music. In shooters leave it off: it hides how far away a sound is.");
+    why("Turns quiet parts up and loud parts down over a few seconds, so everything ends up about as loud. Good for films and music. In shooters leave it off: it hides how far away a sound is." + (S.night.enabled ? " <b>Night mode is on and does this instead.</b>" : ""));
   if (p.noiseCancelling) h += toggle("noiseCancelling", "Noise cancelling", p.noiseCancelling.enabled) + slider("noiseCancelling", "", 0, 1, 0.05, p.noiseCancelling.value, "value", "#") + why("Takes steady noise out of the voices: fans, hum, hiss. Too high makes voices thin.");
   if (p.noiseReduction) h += toggle("noiseReduction", "Noise reduction", p.noiseReduction.enabled);
   if (p.impactNoiseReduction) h += toggle("impactNoiseReduction", "Click / bump reduction", p.impactNoiseReduction.enabled);

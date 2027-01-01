@@ -164,6 +164,8 @@ pub struct Config {
     pub notifications: bool,
     /// Turn Media (and optionally Game) down while someone talks in Chat.
     pub duck: DuckConfig,
+    /// Night mode: quiet sounds up and loud ones down, in every output channel.
+    pub night: NightConfig,
     /// Mic monitor: hear the processed mic on the Chat channel's device.
     pub monitor: MonitorConfig,
     /// Virtual 7.1 for the Game channel (needs Steam Streaming Speakers set to 7.1 in Windows).
@@ -180,6 +182,20 @@ pub struct Trial {
     pub note: String,
     /// Local time it was last set.
     pub at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct NightConfig {
+    pub enabled: bool,
+    /// 0-100.
+    pub strength: u8,
+}
+
+impl Default for NightConfig {
+    fn default() -> Self {
+        Self { enabled: false, strength: 100 }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -776,6 +792,7 @@ impl Default for Config {
             cycle_outputs: vec!["Arctis Nova 7".into(), "SAMSUNG".into()],
             notifications: true,
             duck: DuckConfig::default(),
+            night: NightConfig::default(),
             monitor: MonitorConfig::default(),
             surround: false,
             trials: BTreeMap::new(),

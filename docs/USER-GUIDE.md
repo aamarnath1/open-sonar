@@ -72,6 +72,9 @@ an icon and a name for each of your devices.
   it all ends up. Leave it off in shooters: it hides how far away a sound is.
 - **Balance** makes one side quieter, never the other one louder. Double-click puts it back in the middle.
 - **Mono** plays the same in both ears, for listening with one. Spatial audio is off for that channel meanwhile.
+- **Night mode** (Settings) turns quiet sounds up and loud ones down at once, for late hours, in all channels but the mic. It
+  replaces Smart volume while it is on. Each app is handled by itself: a loud game does not turn your music down. Your
+  volume sliders work as before. It hides how far away a sound is, so leave it off in shooters.
 - **Volume boost** goes above 100%. Loud peaks are held back so that it does not crackle.
 - Presets and sound effects can be turned off for all channels: Settings › **Presets and sound effects**. While they are on, the
   apps play through open-sonar, which adds about 40-50 ms. Apps join the next time they start playing.
