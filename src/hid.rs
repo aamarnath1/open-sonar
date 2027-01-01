@@ -60,6 +60,23 @@ pub fn product_name(path: &str) -> Option<String> {
     }
 }
 
+/// What an interface is for and how large its reports are, for problem reports. Sends nothing.
+pub fn describe(path: &str) -> Option<String> {
+    let part = path.to_lowercase();
+    let part = part.split('#').nth(1).map(|p| p.split('&').skip(2).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    unsafe {
+        let handle = open_file(path, 0, FILE_FLAGS_AND_ATTRIBUTES(0))?;
+        let mut pp = PHIDP_PREPARSED_DATA::default();
+        let mut caps = HIDP_CAPS::default();
+        let ok = HidD_GetPreparsedData(handle, &mut pp).as_bool() && HidP_GetCaps(pp, &mut caps).is_ok();
+        if ok {
+            let _ = HidD_FreePreparsedData(pp);
+        }
+        let _ = CloseHandle(handle);
+        ok.then(|| format!("{part}: page {:04x} use {:04x}, in {} out {} feature {}", caps.UsagePage, caps.Usage, caps.InputReportByteLength, caps.OutputReportByteLength, caps.FeatureReportByteLength))
+    }
+}
+
 unsafe fn open_file(path: &str, access: u32, flags: FILE_FLAGS_AND_ATTRIBUTES) -> Option<HANDLE> {
     let wide: Vec<u16> = path.encode_utf16().chain([0]).collect();
     unsafe { CreateFileW(PCWSTR(wide.as_ptr()), access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, flags, None).ok() }
@@ -165,8 +182,19 @@ impl Hid {
         Err(())
     }
 
+    /// A report the device sends by itself within `ms`, without the report id.
+    pub fn news(&self, ms: u32) -> Option<Vec<u8>> {
+        let mut buf = vec![0u8; self.in_len];
+        let n = self.io_for(false, &mut buf, ms).ok()?;
+        (n > 1).then(|| buf[1..n].to_vec())
+    }
+
     /// One overlapped read or write with a 500 ms timeout. Returns bytes moved.
     pub fn io(&self, write: bool, buf: &mut [u8]) -> Result<usize, ()> {
+        self.io_for(write, buf, 500)
+    }
+
+    fn io_for(&self, write: bool, buf: &mut [u8], ms: u32) -> Result<usize, ()> {
         unsafe {
             let mut ov = OVERLAPPED { hEvent: self.event, ..Default::default() };
             let started = if write { WriteFile(self.handle, Some(buf), None, Some(&mut ov)) } else { ReadFile(self.handle, Some(buf), None, Some(&mut ov)) };
@@ -176,7 +204,7 @@ impl Hid {
                 return Err(());
             }
             let mut n = 0u32;
-            if GetOverlappedResultEx(self.handle, &ov, &mut n, 500, false).is_err() {
+            if GetOverlappedResultEx(self.handle, &ov, &mut n, ms, false).is_err() {
                 let _ = CancelIoEx(self.handle, Some(&ov));
                 let _ = GetOverlappedResultEx(self.handle, &ov, &mut n, 100, false);
                 return Err(());

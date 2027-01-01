@@ -4,7 +4,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [scripts/installer.iss, .github/workflows/release.yml, Cargo.toml, "src/**", "ui/**"]
+    paths: ["scripts/**", .github/workflows/release.yml, Cargo.toml, "src/**", "ui/**"]
 permissions:
   contents: read
 jobs:
@@ -28,6 +28,17 @@ jobs:
       - name: Install, update and uninstall it
         shell: pwsh
         run: ./scripts/try-installer.ps1 -Setup (Get-Item dist\open-sonar-setup-*.exe).FullName
+      - name: Pictures of its pages
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: pwsh
+        run: ./scripts/installer-pictures.ps1 -Setup (Get-Item dist\open-sonar-setup-*.exe).FullName
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: installer-pictures
+          path: dist/pictures
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: open-sonar-setup

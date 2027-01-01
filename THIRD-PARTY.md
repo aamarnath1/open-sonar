@@ -26,6 +26,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+`vendor/easyfft` is open-sonar's own code. It has the name and the few functions of the MIT-licensed crate it stands
+in for, so that `nnnoiseless` builds with it.
+
 The Rust crates open-sonar is built from are listed in `Cargo.lock`, each under its own license.
 SteelSeries, Apex, Arctis and Sonar are trademarks of SteelSeries. open-sonar is not made, approved or
 supported by SteelSeries.

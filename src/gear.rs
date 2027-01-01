@@ -6,6 +6,7 @@
 //! Protocol facts and actuation tables: docs/GEAR.md (from steelseriesgg-rs and OpenGG, MIT).
 
 use crate::config::{GearProfile, Light};
+use std::sync::atomic::Ordering::SeqCst;
 use crate::engine::State;
 use crate::hid::{self, Hid};
 use serde::Serialize;
@@ -209,6 +210,23 @@ fn actuation_frame(b: &Board, set: &BTreeMap<u8, u8>) -> Option<Vec<u8>> {
     Some(f)
 }
 
+/// Published for the 2024 wireless model only, from its firmware. Its neighbours in that list (colors, actuation
+/// and its table, battery) are the ones proven here; these were not tried by anyone yet.
+fn has_rapid(b: &Board) -> bool {
+    matches!(b.pid, 0x1644 | 0x1646)
+}
+
+/// Rapid trigger: how far each key has to come up (tenths of a mm), then which keys have it on.
+fn rapid_frames(b: &Board, set: &BTreeMap<u8, u8>) -> [Vec<u8>; 2] {
+    let keys = analog_keys(b);
+    let frame = |op: u8, value: &dyn Fn(&u8) -> u8| {
+        let mut f = vec![command(b, op), keys.len() as u8];
+        keys.iter().for_each(|k| f.extend([*k, value(k)]));
+        f
+    };
+    [frame(0x37, &|k| set.get(k).copied().unwrap_or(2)), frame(0x36, &|k| set.contains_key(k) as u8)]
+}
+
 #[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -248,6 +266,8 @@ pub struct Gear {
     pub light_keys: Vec<u8>,
     /// Keys whose actuation can be set; empty = none.
     pub actuation_keys: Vec<u8>,
+    /// Rapid trigger commands are known for it (see `rapid_frames`).
+    pub rapid_known: bool,
     /// Actuation in tenths of a mm that GG last stored for this keyboard: the starting point here.
     pub stored_actuation: BTreeMap<u8, u8>,
     /// open-sonar has controls for it (here, or in the Headset panel).
@@ -264,6 +284,15 @@ static CHANGED: Mutex<bool> = Mutex::new(false);
 static WAKE: Condvar = Condvar::new();
 
 /// Settings changed: send them now rather than at the next look.
+/// Another app may be in front now.
+static LOOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn look() {
+    LOOK.store(true, std::sync::atomic::Ordering::SeqCst);
+    let _changed = crate::lock(&CHANGED); // not between the check and the wait below
+    WAKE.notify_one();
+}
+
 pub fn wake() {
     *crate::lock(&CHANGED) = true;
     WAKE.notify_one();
@@ -297,6 +326,7 @@ fn recognise(ids: &[u16], names: &HashMap<u16, String>) -> Vec<Gear> {
                 charging: false,
                 light_keys: board.map(light_keys).unwrap_or_default(),
                 actuation_keys: board.filter(|b| b.points.is_some()).map(analog_keys).unwrap_or_default(),
+                rapid_known: board.is_some_and(has_rapid),
                 stored_actuation: BTreeMap::new(),
                 supported: board.is_some() || headset,
                 tested: ids.iter().any(|i| TESTED.contains(i)),
@@ -454,6 +484,7 @@ struct Sent {
     pid: u16,
     light: Option<Light>,
     actuation: Option<BTreeMap<u8, u8>>,
+    rapid: Option<BTreeMap<u8, u8>>,
 }
 
 /// One exchange with a keyboard at a time. Two at once, such as colors while the screen moves, and
@@ -496,6 +527,14 @@ fn changes(want: &Sent, sent: Option<&Sent>, profiles: &[GearProfile]) -> (bool,
             want.light.is_some() || sent.is_some_and(|s| s.light.is_some()) || profiles.iter().any(|p| p.light.is_some()),
             want.actuation.is_some() || sent.is_some_and(|s| s.actuation.is_some()) || profiles.iter().any(|p| p.actuation.is_some()),
         ),
+    }
+}
+
+/// The same for rapid trigger. A keyboard it was never set on gets none of its commands.
+fn rapid_changes(want: &Sent, sent: Option<&Sent>, profiles: &[GearProfile]) -> bool {
+    match sent {
+        Some(s) if s.pid == want.pid => want.rapid != s.rapid,
+        _ => want.rapid.is_some() || sent.is_some_and(|s| s.rapid.is_some()) || profiles.iter().any(|p| p.rapid.is_some()),
     }
 }
 
@@ -733,7 +772,7 @@ fn watch(state: &State) {
             if used.insert(g.name.clone(), p.name.clone()).is_some_and(|u| u != p.name) {
                 log!("gear: {}: profile {}{}", g.name, p.name, if c.linked(&front).is_some() { format!(" for {front}") } else { String::new() });
             }
-            let mut want = Sent { pid, light: p.light.clone(), actuation: p.actuation.clone() };
+            let mut want = Sent { pid, light: p.light.clone(), actuation: p.actuation.clone(), rapid: p.rapid.clone() };
             if let (Some(l), Some(keys)) = (&mut want.light, crate::keys::shown()) {
                 shortcut_colors(l, &light_keys(b), &keys);
             }
@@ -754,13 +793,19 @@ fn watch(state: &State) {
             }
             let bright = bright.filter(|&l| own.level != Some(l) || sent.get(&g.name).is_none_or(|s| s.pid != pid));
             let changed = changes(&want, sent.get(&g.name), &c.profiles);
-            if changed.0 || changed.1 || bright.is_some() {
+            let rapid = has_rapid(b) && rapid_changes(&want, sent.get(&g.name), &c.profiles);
+            if changed.0 || changed.1 || rapid || bright.is_some() {
                 if changed.1 && want.actuation.is_none() {
                     g.stored_actuation = gg_actuation(first); // GG may have stored something else since
                     stored.insert(g.name.clone(), g.stored_actuation.clone());
                 }
                 let done = open(b, &all).ok_or_else(|| "could not open the keyboard".to_string()).and_then(|h| {
                     apply(b, &h, &want, changed, &g.stored_actuation)?;
+                    if rapid {
+                        for f in rapid_frames(b, &want.rapid.clone().unwrap_or_default()) {
+                            send(b, &h, &f, true).map_err(|e| format!("rapid trigger: {e}"))?;
+                        }
+                    }
                     if let Some(l) = bright {
                         // The 1 says that the level is to be set; the other lighting settings stay.
                         send(b, &h, &[command(b, 0x20), l, 1], false)?;
@@ -782,15 +827,20 @@ fn watch(state: &State) {
         }
         // Until the next look: 5 s, or sooner when settings change, a linked app comes or goes, or
         // something did not reach a keyboard.
-        let looks = if list.iter().any(|g| g.error.is_some()) { 5 } else { 25 };
+        let until = Instant::now() + Duration::from_secs(if list.iter().any(|g| g.error.is_some()) { 1 } else { 5 });
         *crate::lock(&GEAR) = list;
-        for _ in 0..looks {
+        crate::config::touch();
+        let mut again = 0;
+        while Instant::now() < until {
             let mut changed = crate::lock(&CHANGED);
-            if !*changed {
-                changed = WAKE.wait_timeout(changed, Duration::from_millis(200)).unwrap_or_else(std::sync::PoisonError::into_inner).0;
+            if !*changed && !LOOK.load(SeqCst) {
+                let wait = if again > 0 { Duration::from_millis(30) } else { Duration::from_secs(1) };
+                changed = WAKE.wait_timeout(changed, wait).unwrap_or_else(std::sync::PoisonError::into_inner).0;
             }
             let woken = std::mem::take(&mut *changed);
             drop(changed);
+            // Windows tells it a little before the new window can be asked for.
+            again = if LOOK.swap(false, SeqCst) { 5 } else { again.max(1) - 1 };
             if look_in_front(state) || woken {
                 break;
             }
@@ -809,6 +859,9 @@ pub fn print() {
     for b in BOARDS.iter().filter(|b| ids.contains(&b.pid)) {
         let bat = open(b, &all).map(|h| battery(b, &h));
         println!("  {:04x} {:?}: control interface {}, battery {:?}", b.pid, b.family, if bat.is_some() { "found" } else { "missing" }, bat.flatten());
+    }
+    for i in &all {
+        println!("  {:04x} {}", i.pid, hid::describe(&i.path).unwrap_or_else(|| "could not be opened".into()));
     }
 }
 
@@ -877,7 +930,7 @@ mod tests {
 
     #[test]
     fn switching_leaves_nothing_behind() {
-        let set = Sent { pid: 1, light: Some(Light::default()), actuation: Some(BTreeMap::from([(4, 2)])) };
+        let set = Sent { pid: 1, light: Some(Light::default()), actuation: Some(BTreeMap::from([(4, 2)])), rapid: None };
         let unset = Sent { pid: 1, ..Default::default() };
         let profiles = [
             GearProfile { light: set.light.clone(), actuation: set.actuation.clone(), ..Default::default() },
@@ -1066,5 +1119,26 @@ mod tests {
         assert_eq!(screen_id(&g), Some(0x1644));
         g.link = Some("cable");
         assert_eq!(screen_id(&g), Some(0x1646));
+    }
+
+    #[test]
+    fn rapid_trigger_is_only_sent_once_it_was_set() {
+        let b = BOARDS.iter().find(|b| b.pid == 0x1644).unwrap();
+        let [far, on] = rapid_frames(b, &[(4, 1), (26, 40)].into());
+        let n = analog_keys(b).len();
+        assert_eq!((far[0], far[1] as usize, far.len()), (0x77, n, 2 + 2 * n));
+        assert_eq!((on[0], on[1] as usize, on.len()), (0x76, n, 2 + 2 * n));
+        let value = |f: &[u8], k: u8| f[2..].chunks(2).find(|c| c[0] == k).unwrap()[1];
+        assert_eq!([value(&far, 4), value(&far, 26), value(&far, 5)], [1, 40, 2]);
+        assert_eq!([value(&on, 4), value(&on, 26), value(&on, 5)], [1, 1, 0]);
+        assert_eq!(BOARDS.iter().filter(|b| has_rapid(b)).count(), 2, "not on models nobody published it for");
+
+        let plain = [GearProfile::default()];
+        let with = [GearProfile { rapid: Some([(4, 1)].into()), ..Default::default() }];
+        let want = |rapid: Option<BTreeMap<u8, u8>>| Sent { pid: 1, rapid, ..Default::default() };
+        assert!(!rapid_changes(&want(None), None, &plain), "never set: no command");
+        assert!(!rapid_changes(&want(None), Some(&want(None)), &plain));
+        assert!(rapid_changes(&want(None), Some(&want(with[0].rapid.clone())), &plain), "turned off");
+        assert!(rapid_changes(&want(None), None, &with), "another profile may have set it before");
     }
 }

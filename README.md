@@ -64,6 +64,13 @@ Windows and starts it. Run it again to update; your settings stay. To remove it,
 
 **Reset routing** puts every app back where it was. Full guide: [docs/USER-GUIDE.md](docs/USER-GUIDE.md).
 
+## Beta: tell us how it goes
+
+Start menu › **open-sonar - report a problem** (or Settings › **Make a report**) collects your system specs, what Windows and
+open-sonar see of your SteelSeries devices, and errors. You read it all first; then send it with GitHub, or without an account, or save it as a file
+and send that. It works also when open-sonar does not start. Your name, serial numbers and the names of your other programs
+are left out.
+
 ## Using it next to SteelSeries GG
 
 Both can run at once, but Sonar is a second mixer. Put open-sonar's channels on real devices, not on

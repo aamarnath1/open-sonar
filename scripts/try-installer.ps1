@@ -29,6 +29,32 @@ if (-not (Get-ItemProperty $run)."open-sonar") { throw "Start with Windows is no
 $first = Get-Pids
 Write-Host "Installed and running."
 
+# The problem report: with open-sonar running, and with one that cannot start.
+$ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
+if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\open-sonar - report a problem.lnk")) { throw "no Start menu entry for reports" }
+& $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Out "$env:TEMP\report-ok.txt"
+$r = Get-Content "$env:TEMP\report-ok.txt" -Raw
+if ($r -notmatch "(?m)^running" -or $r -notmatch "Processor:" -or $r -notmatch "own checks") { Write-Host $r; throw "the report misses something" }
+$window = & $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Try
+if ("$window" -notmatch "window: True, buttons: 5") { throw "the report window does not open: $window" }
+& $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Out "$env:TEMP\report-link.txt" -Link
+$link = (Get-Content "$env:TEMP\report-link.txt" -Raw).Trim()
+if ($link.Length -gt 4000 -or $link -notmatch "Does\+it\+run") { Write-Host $link; throw "the link to GitHub is too long or empty" }
+& $ps -NoProfile -ExecutionPolicy Bypass -File "$dir\report.ps1" -Out "$env:TEMP\report-form.txt" -Link -NoAccount
+$link = (Get-Content "$env:TEMP\report-form.txt" -Raw).Trim()
+if ($link.Length -gt 7000 -or $link -notmatch "docs.google.com.*Does\+it\+run") { Write-Host $link; throw "the link to the form is too long or empty" }
+if ($r -match [regex]::Escape($env:USERNAME) -or $r -match [regex]::Escape($env:COMPUTERNAME)) { throw "the report names the user or the PC" }
+$broken = New-Item -ItemType Directory -Force "$env:TEMP\broken app"
+Copy-Item "$dir\report.ps1" $broken
+& "$dir\open-sonar.exe" quit | Out-Null; Start-Sleep 2
+& $ps -NoProfile -ExecutionPolicy Bypass -File "$broken\report.ps1" -Out "$env:TEMP\report-missing.txt"
+if ((Get-Content "$env:TEMP\report-missing.txt" -Raw) -notmatch "open-sonar.exe is missing") { throw "the report does not say that the exe is missing" }
+Copy-Item "$env:WINDIR\System32\whoami.exe" "$broken\open-sonar.exe"
+& $ps -NoProfile -ExecutionPolicy Bypass -File "$broken\report.ps1" -Out "$env:TEMP\report-broken.txt"
+if ((Get-Content "$env:TEMP\report-broken.txt" -Raw) -notmatch "it closed again, code") { Get-Content "$env:TEMP\report-broken.txt"; throw "the report does not say that it closed" }
+Write-Host "Reports work, also when open-sonar does not start."
+Start-Process "$dir\open-sonar.exe"; $s = Wait-Api; $first = Get-Pids
+
 Invoke-RestMethod -Method Put http://127.0.0.1:47800/api/v1/channels/media -Body '{"volume": 0.4}' | Out-Null
 Start-Quiet $Setup $quiet
 $s = Wait-Api

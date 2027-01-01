@@ -69,6 +69,9 @@ Everything the mixer page shows. Poll every 1-2 s.
   the channel plays on `fallback` (`null` = Windows default; also the Windows default if the
   fallback is missing too). `activeDevice` is the id it plays on now (`null` = Windows default).
   It goes back to `device` by itself when that returns.
+- `outputs[].about` (added 2026-12-31): `{rate, bits, channels, kind, bus, spatial}` or `null`. `kind` is `headphones`,
+  `speakers`, `hdmi`, `digital` or `other`; `bus` is `usb`, `bluetooth` or empty; `spatial` says that Dolby, DTS or Windows
+  Sonic is on for it.
 - `outputs[].internal`, `inputs[].internal` (added 2026-12-30): a virtual device used as plumbing
   (Sonar's devices, Steam Streaming, VB-Cable). Leave these out of device pickers.
 - `apps[]`: apps that have sound open, plus apps that have a channel but are not running
@@ -157,8 +160,8 @@ A setup is a saved device for each channel; applying one switches every channel 
 ### `PUT /api/v1/channels/{id}` (stable)
 
 Body: any of `{"volume": 0.5, "muted": true, "device": "<id>" | null, "fallback": "<id>" | null}`, and for game, chat,
-media and aux (added 2026-12-30) `"boost"` (0-12 dB above 100%), `"spatial"` (bool) and `"width"` (0-100). These work
-while EQ is on. Spatial on Game also takes real 7.1 where the silent device is set to it (`PUT /api/v1/surround`).
+media and aux (added 2026-12-30) `"boost"` (0-12 dB above 100%), `"spatial"` (bool), `"width"` (0-100, focused to immersive) and `"distance"` (0-100, close to
+far; added 2026-12-31). These work while EQ is on. Spatial on Game also takes real 7.1 where the silent device is set to it (`PUT /api/v1/surround`).
 `device` and `fallback` are not allowed on `master`. Replies with the full state.
 
 Mic mute = `PUT /api/v1/channels/mic {"muted": true}`. This mutes the Windows mic device. The
@@ -285,6 +288,10 @@ for an unknown device, 409 while GG is running. Replies like `GET /api/v1/gear`.
 
 Body: `{"mm": 0.1-4.0, "keys": [codes]}`. Without `keys` it changes every adjustable key. `{"points":
 {"code": mm}}` gives each key its own depth. Same errors.
+
+### `PUT /api/v1/gear/{name}/rapid` (added 2026-12-31, untested)
+
+Rapid trigger, on models with it: `{"mm": 0.4, "keys": [26, 4]}`, or `{"off": true}`. Without `keys` it is for all of them.
 
 ### `GET` and `PUT /api/v1/gear/{name}/screen` (added 2026-12-30)
 
@@ -415,6 +422,11 @@ Quits open-sonar like the tray's Quit (apps leave the silent EQ device first; th
 restart it). Reply: `{"ok": true}`, then the process exits within about 3 s. Used by
 `scripts/install.ps1` to update the installed copy.
 
+### `POST /api/v1/report` (added 2026-12-31)
+
+Opens the problem report in a window of its own (`report.ps1` next to the exe). Nothing is sent. `eq.gaps` in the state
+counts gaps in the sound that could be heard since the start.
+
 ### `POST /api/v1/reset-routing` (stable)
 
 Turns routing off and puts every app back on the device it used before open-sonar moved it.
@@ -424,13 +436,16 @@ Reply: `{"ok": true}`.
 
 Server-Sent Events (`text/event-stream`) so clients do not have to poll:
 - `event: state`: the full `GET /api/v1/state` object (one line of JSON in `data:`), sent on
-  connect and whenever it changes. Changes are checked every 100 ms, so at most 10 a second.
+  connect and within about 25 ms of a change.
 - `event: headset`: the `GET /api/v1/headset` object (or `null`), sent on connect and when it
   changes (battery, ChatMix, mute, settings). The state event carries the headset too.
 - A `: ping` comment after 15 s without events.
 
 At most 8 streams at once; more get 503 `{"error": ...}`. A closed stream frees its slot within
-about 15 s. Levels stay on polling (`GET /api/v1/levels`).
+about 15 s.
+
+`GET /api/v1/events?levels=1` (added 2026-12-31) also sends `event: levels`, the `GET /api/v1/levels` object, up to ten times
+a second while it changes. Cheaper than polling it.
 
 ```
 event: state
