@@ -381,13 +381,16 @@ Steam Streaming Speakers is set to 7.1 in Windows (`sinkChannels` = 8; the one W
 Sound settings › More sound settings › Playback › Steam Streaming Speakers › Configure › 7.1
 Surround). `apps` = Game apps running in 7.1 now. Body `{"enabled": bool}`.
 
-### `PUT /api/v1/headset/eq` (stable, added 2026-12-21)
+### `PUT /api/v1/headset/eq` (untested, added 2026-12-21)
 
 Writes the headset's onboard EQ (10 bands, -10..+10 dB in 0.5 steps). Body: `{"flat": true}`,
 `{"bands": [10 numbers], "name"?: "..."}`, or `{"channel": "media", "profile": "<id>"}` (that
 profile's 10 band gains; disabled bands count as 0). Saved and sent again whenever the headset
-comes on; `headset.settings.eqPreset` then shows its name. 409 while GG runs. Byte layout from
-HeadsetControl's notes, not yet confirmed on this headset.
+comes on; `headset.settings.eqPreset` then shows its name. 409 while GG runs.
+
+Untested: the byte layout is from HeadsetControl's notes and nobody has confirmed it on a headset. Two other
+projects describe another format for the Nova 7 Gen 2 (see "Headset EQ" in [GEAR.md](GEAR.md)), so it probably
+does nothing there. A reply of 200, or the name in `eqPreset`, only says that it was sent.
 
 ### `GET /api/v1/doctor` (stable, added 2026-12-21)
 

@@ -209,7 +209,7 @@ device for good.
 - [x] Tray notifications: battery low, headset on/off, device missing/back.
 - [x] Media ducking while someone talks in Chat.
 - [x] Mic monitor (hear the processed mic).
-- [x] Headset onboard EQ written from a profile.
+- [ ] Headset onboard EQ written from a profile: written, but untested, and the Nova 7 Gen 2 seems to use another format.
 - [x] Virtual 7.1 for Game through Steam Streaming Speakers set to 7.1.
 
 ## Later
