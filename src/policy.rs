@@ -2,8 +2,8 @@
 //! "Settings > Sound > Volume mixer > Output device" for one app.
 //!
 //! Undocumented WinRT factory `Windows.Media.Internal.AudioPolicyConfig`. The interface below is
-//! the Windows 10 21H2+ layout (IID ab3d4648-...); older builds used a different IID and are not
-//! supported. Windows stores the choice per executable, so it outlives the process.
+//! the one of Windows 11 (IID ab3d4648-...). Windows 10 has the same functions in the same order under
+//! another IID (known from EarTrumpet, which serves both). Windows stores the choice per executable, so it outlives the process.
 //!
 //! Never call ClearAllPersistedApplicationDefaultEndpoints: it would also wipe routing that
 //! SteelSeries Sonar or the user set for every other app.
@@ -13,7 +13,7 @@
 use std::ffi::c_void;
 use windows::Win32::Media::Audio::{EDataFlow, ERole, eConsole, eMultimedia, eRender};
 use windows::Win32::System::WinRT::RoGetActivationFactory;
-use windows_core::{HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, Result, h};
+use windows_core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, Interface, Result, h};
 
 #[windows_core::interface("ab3d4648-e242-459f-b02f-541c70306324")]
 unsafe trait IAudioPolicyConfigFactory: IUnknown {
@@ -49,12 +49,23 @@ const MMDEVAPI_TOKEN: &str = r"\\?\SWD#MMDEVAPI#";
 const RENDER_SUFFIX: &str = "#{e6327cad-dcec-4949-ae8a-991e976a79d2}";
 const CAPTURE_SUFFIX: &str = "#{2eef81be-33fa-4800-9670-1cd474972c3f}";
 
+/// The same interface on Windows 10.
+const WINDOWS_10: GUID = GUID::from_u128(0x2a59116d_6c4f_45e0_a74f_707e3fef9258);
+
 pub struct Policy(IAudioPolicyConfigFactory);
 
 impl Policy {
     pub fn new() -> Result<Self> {
-        let f = unsafe { RoGetActivationFactory(h!("Windows.Media.Internal.AudioPolicyConfig"))? };
-        Ok(Self(f))
+        let f: IUnknown = unsafe { RoGetActivationFactory(h!("Windows.Media.Internal.AudioPolicyConfig"))? };
+        Ok(Self(Self::from(&f, &IAudioPolicyConfigFactory::IID).or_else(|_| Self::from(&f, &WINDOWS_10))?))
+    }
+
+    fn from(f: &IUnknown, iid: &GUID) -> Result<IAudioPolicyConfigFactory> {
+        let mut p = std::ptr::null_mut();
+        unsafe {
+            f.query(iid, &mut p).ok()?;
+            Ok(IAudioPolicyConfigFactory::from_raw(p))
+        }
     }
 
     /// MMDevice id the app (by one of its pids) is pinned to, or None for "Default".
@@ -123,5 +134,21 @@ impl Defaults {
             unsafe { self.0.SetDefaultEndpoint(windows_core::PCWSTR(wide.as_ptr()), *role).ok()? };
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On GitHub this runs on Windows 11 and on a server version that still has Windows 10's interface.
+    #[test]
+    fn this_windows_lets_apps_be_routed() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        if let Err(e) = Policy::new() {
+            panic!("no way to route apps on this Windows: {e}");
+        }
     }
 }

@@ -1052,7 +1052,7 @@ function renderTop() {
   let b = "";
   if (!S.enabled) b += `<div class="banner">Paused: open-sonar is only watching. It changes nothing in Windows until you turn it on.</div>`;
   if (!S.enabled && S.pendingRestore) b += `<div class="banner">${S.pendingRestore} app(s) will be put back where they were the next time they play sound.</div>`;
-  if (S.eq.enabled && !S.eq.available) b += `<div class="banner">EQ is on but "Steam Streaming Speakers" is missing (is Steam installed?). Sound plays without EQ.</div>`;
+  if (S.eq.enabled && !S.eq.available) b += `<div class="banner">EQ is on but cannot run: "Steam Streaming Speakers" is missing (is Steam installed?), or this Windows is too old for it. Sound plays without EQ.</div>`;
   if (onSonar) b += `<div class="banner">${S.sonar.channelsOnSonar.map(cap).join(", ")} still play through Sonar's devices, which go away with GG.${S.sonar.defaultsOnSonar ? " Windows' default devices are Sonar's too (change those in Windows' sound settings)." : ""} <button id="leaveSonar">Move channels off Sonar</button></div>`;
   if (S.error) b += `<div class="banner err">${esc(S.error)}</div>`;
   setHTML($("banners"), b);

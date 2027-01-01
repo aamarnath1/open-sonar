@@ -426,7 +426,8 @@ impl Engine {
             let st = crate::lock(&self.state);
             (st.headset.clone(), channel_eqs(&cfg, &st.profiles))
         };
-        let eq_on = |ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), profiles.contains_key(ch) || c.spatial || c.boost > 0.0, c, &out_names);
+        let captures = sink.is_some() && crate::loopback::works();
+        let eq_on = |ch: &str, c: &Channel| eq_route(cfg.eq, captures, profiles.contains_key(ch) || c.spatial || c.boost > 0.0, c, &out_names);
         // Mic processing: EQ on, VB-Cable present, a mic profile chosen, and the mic channel set to
         // a real mic (Sonar's own mic device already has Sonar's processing).
         let cable_in = outputs.iter().find(|d| d.name.starts_with(CABLE_IN)).map(|d| d.id.clone());
@@ -723,7 +724,7 @@ impl Engine {
             apps: apps(&render, &st.config, &out_names, &self.labels),
             error: self.policy.is_none().then(|| "per-app routing API unavailable on this Windows build".into()),
             eq_apps,
-            eq_available: sink.is_some(),
+            eq_available: captures,
             mic_fx: mic_fx && self.mic_pipe.is_some(),
             mic_status: mic_status.to_string(),
             sink_channels,

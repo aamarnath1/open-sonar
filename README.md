@@ -29,7 +29,7 @@ Pro TKL Wireless Gen 3. Open work is in [ROADMAP.md](ROADMAP.md) and the issues.
 
 | For | You need |
 | --- | --- |
-| The mixer | Windows 11 |
+| The mixer | Windows 11. Windows 10 (2004 or newer) is meant to work but not tried yet: [tell us](https://github.com/aamarnath1/open-sonar/issues/new/choose) |
 | EQ and virtual 7.1 | Steam installed (it provides the "Steam Streaming Speakers" device) |
 | Mic processing | [VB-Cable](https://vb-audio.com/Cable/) |
 | Building | [Rust](https://rustup.rs), toolchain `stable-x86_64-pc-windows-gnu` |
