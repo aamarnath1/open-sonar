@@ -453,7 +453,8 @@ the name in `eqPreset`, only says that it was sent.
 
 **Nova 7 Gen 2** (since 2027-01-01) has another format (see "Headset EQ" in [GEAR.md](GEAR.md)) and two EQs:
 `"for": "2.4ghz"` (default) or `"bluetooth"`; the other models answer 409 to `bluetooth`. A profile keeps its own frequencies, and a low-pass or
-high-pass band is refused (400). The reply comes after about 2 s, when the headset was read back and holds the EQ. It
+high-pass band is refused (400). If it boosts anything, a band that does nothing becomes a shelf that lowers everything by as
+much, so that loud music does not distort. The reply comes after about 2 s, when the headset was read back and holds the EQ. It
 stays in the headset and is not sent again. 409 when the headset is off or holds something else afterwards; the old EQ is
 then put back. What the headset held before the first write is kept in `%APPDATA%\open-sonar\headset-eq-backup.json`.
 

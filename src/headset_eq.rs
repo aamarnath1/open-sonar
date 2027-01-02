@@ -103,7 +103,34 @@ impl Curve {
             let gain = if b.enabled { b.gain.clamp(-12.0, 12.0) } else { 0.0 };
             *to = Band { hz: b.frequency.clamp(20.0, 20_000.0).round() as u16, kind, gain: (gain * 10.0).round() as i8, q: (b.q.clamp(0.2, 10.0) * 1000.0).round() as u16 };
         }
+        c.make_room();
         Ok(c)
+    }
+
+    /// The most it boosts any tone, in dB.
+    fn peak(&self) -> f32 {
+        const RATE: f32 = 48_000.0;
+        let filter = |kind| match kind {
+            4 => dsp::Filter::LowShelf,
+            5 => dsp::Filter::HighShelf,
+            _ => dsp::Filter::Peaking,
+        };
+        let bands = self.bands.map(|b| dsp::Biquad::new(&dsp::Band { enabled: true, filter: filter(b.kind), frequency: b.hz as f32, gain: b.gain as f32 / 10.0, q: b.q as f32 / 1000.0 }, RATE, 1));
+        // 20 Hz to 20 kHz in steps of a tenth of an octave.
+        (0..=100).map(|i| 20.0 * 2f32.powf(i as f32 / 10.0)).map(|hz| bands.iter().map(|b| b.gain_at(hz, RATE)).sum()).fold(0.0, f32::max)
+    }
+
+    /// Music is often as loud as it can be, and the headset has no overall level to lower: a boost would distort.
+    /// So a band that does nothing becomes a shelf from 20 Hz up that takes the boost off everything.
+    fn make_room(&mut self) {
+        let Some(free) = self.bands.iter().position(|b| b.gain == 0) else { return };
+        for _ in 0..4 {
+            let over = (self.peak() * 10.0).ceil() as i8; // the shelf does less in the lowest bass, so look again
+            if over <= 0 {
+                break;
+            }
+            self.bands[free] = Band { hz: 20, kind: 5, gain: self.bands[free].gain.saturating_sub(over).max(-120), q: 707 };
+        }
     }
 
     /// As a new headset has it.
@@ -528,7 +555,7 @@ mod tests {
         .unwrap();
         assert_eq!((c.name.as_slice(), c.custom), (b"Bss +".as_slice(), 1), "only letters the headset surely has");
         assert_eq!(c.bands[0], Band { hz: 80, kind: 4, gain: 120, q: 707 });
-        assert_eq!(c.bands[1], Band { hz: 20, kind: 1, gain: 0, q: 10_000 }, "off is no gain");
+        assert_eq!((c.bands[1].hz, c.bands[1].kind, c.bands[1].gain < -100), (20, 5, true), "off is no gain, so it makes room");
         assert_eq!((c.bands[2].hz, c.bands[2].kind, c.bands[2].q), (9000, 5, 200));
         assert_eq!(c.bands[3..], Curve::flat().bands[3..]);
         assert!(c.frames(0).is_ok());
@@ -536,6 +563,24 @@ mod tests {
         assert!(Curve::from_bands("x", &[band(true, dsp::Filter::LowPass, 100.0, 0.0, 1.0)]).is_err());
         let (name, bands) = factory(0);
         assert_eq!(Curve::parse(0, &name, &bands).unwrap(), Curve::flat());
+    }
+
+    #[test]
+    fn a_boost_makes_room_for_itself() {
+        let band = |(frequency, gain)| dsp::Band { enabled: true, filter: dsp::Filter::Peaking, frequency, gain, q: 0.7071 };
+        let none = (10_000.0, 0.0);
+        for bands in [vec![(45.0, 2.5), (150.0, 2.8), none], vec![(31.0, 0.0), (60.0, 6.0), (150.0, 3.0), (350.0, -2.5), (11_000.0, 3.0)]] {
+            let from: Vec<_> = bands.iter().copied().map(band).collect();
+            let c = Curve::from_bands("x", &from).unwrap();
+            assert!(c.peak() < 0.2, "{} still boosts {:.1}", c.show(), c.peak());
+            let kept = |hz: f32, gain: f32| c.bands.iter().any(|b| b.hz == hz as u16 && b.gain == (gain * 10.0) as i8);
+            assert!(bands.iter().filter(|b| b.1 != 0.0).all(|b| kept(b.0, b.1)), "the preset itself stays");
+        }
+        let cut = Curve::from_bands("x", &[band((300.0, -4.0))]).unwrap();
+        assert!(cut.bands.iter().all(|b| b.kind == 1), "nothing to make room for");
+        assert_eq!(Curve::from_bands("x", &[none; 10].map(band)).unwrap().bands.map(|b| b.gain), [0; 10]);
+        let full = Curve::from_bands("x", &[(1000.0, 1.0); 10].map(band)).unwrap();
+        assert!(full.bands.iter().all(|b| b.gain == 10), "no band is free");
     }
 
     #[test]

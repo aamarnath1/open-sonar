@@ -87,6 +87,14 @@ impl Biquad {
         Biquad { b: [b0 / a0, b1 / a0, b2 / a0], a: [a1 / a0, a2 / a0], z: vec![[0.0; 2]; channels] }
     }
 
+    /// What it does to a tone of `hz`, in dB.
+    pub fn gain_at(&self, hz: f32, rate: f32) -> f32 {
+        let (sin, cos) = (2.0 * PI * hz / rate).sin_cos();
+        let (sin2, cos2) = (2.0 * sin * cos, cos * cos - sin * sin);
+        let size = |c: [f32; 3]| (c[0] + c[1] * cos + c[2] * cos2).powi(2) + (c[1] * sin + c[2] * sin2).powi(2);
+        10.0 * (size(self.b) / size([1.0, self.a[0], self.a[1]])).log10()
+    }
+
     /// Transposed direct form II.
     #[inline]
     fn run(&mut self, ch: usize, x: f32) -> f32 {
@@ -978,6 +986,13 @@ mod tests {
         let mut off = band(Filter::Peaking, 1000.0, 12.0);
         off.enabled = false;
         assert!(gain_db(&[off], 0.0, 1000.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn gain_of_a_band() {
+        let at = |filter, hz| Biquad::new(&Band { enabled: true, filter, frequency: 1000.0, gain: 6.0, q: 0.7071 }, 48_000.0, 2).gain_at(hz, 48_000.0);
+        assert!((at(Filter::Peaking, 1000.0) - 6.0).abs() < 0.01 && at(Filter::Peaking, 20.0).abs() < 0.1);
+        assert!(at(Filter::HighShelf, 50.0).abs() < 0.1 && (at(Filter::HighShelf, 15_000.0) - 6.0).abs() < 0.1);
     }
 
     #[test]

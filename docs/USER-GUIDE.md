@@ -123,7 +123,8 @@ SteelSeries GG is running.
 
 **EQ in the headset** (untested) writes the EQ bands of one of your profiles, or of a preset a channel uses now, into the headset itself, so they also work
 without the PC; **Flat** resets it. A Nova 7 Gen 2 keeps one for the PC and one for Bluetooth. For the phone there is a
-quicker way: **Use this preset** under the preset of the Media channel in the mixer. Sound from the PC gets
+quicker way: **Use this preset** under the preset of the Media channel in the mixer. Presets that boost
+something come out a little quieter there, so that they do not distort. Sound from the PC gets
 the headset's EQ on top of your mixer presets, so keep the one for the PC flat if you use those.
 
 ## Keyboard (My gear)
