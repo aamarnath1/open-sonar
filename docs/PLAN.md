@@ -239,7 +239,7 @@ it became; it has to ask `remap.rs`. Not measured: a real key press (the test se
 1. Mark today's Onboard EQ as untested.
 2. Only read all three, twice, and keep a backup. Stop if the answers differ or make no sense.
 3. Write the headset's own values back and compare. **Done 2027-01-01.**
-4. Write a strong bass curve, listen, put the old one back. The same for Bluetooth with a phone. **2.4 GHz heard 2027-01-01; Bluetooth is open.**
+4. Write a strong bass curve, listen, put the old one back. The same for Bluetooth with a phone. **Both heard 2027-01-01.** Open: whether it stays after turning the headset off.
 
 **Accept when**
 - [x] What is read back equals what was written, and one memory does not change another (checked at every write).
