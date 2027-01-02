@@ -42,6 +42,45 @@ pub struct Channel {
     /// Spatial audio: from close to the ears (0) to far away in a big room (100).
     #[serde(default)]
     pub distance: u8,
+    /// -100 (only left) to 100 (only right). The other side gets quieter, neither gets louder.
+    #[serde(default)]
+    pub balance: i8,
+    /// The same in both ears. Spatial audio is off meanwhile.
+    #[serde(default)]
+    pub mono: bool,
+    /// Another device that plays the same at the same time (not for the mic).
+    #[serde(default)]
+    pub second: Option<String>,
+    /// Only used with a second device: what `device` and `second` have for themselves.
+    #[serde(default)]
+    pub outs: [OutConfig; 2],
+}
+
+impl Channel {
+    /// Spatial audio as it is heard: mono leaves nothing of it.
+    pub fn in_space(&self) -> bool {
+        self.spatial && !self.mono
+    }
+
+    /// Whether anything but the profile changes the sound, so it has to go through open-sonar.
+    pub fn has_effects(&self) -> bool {
+        self.in_space() || self.boost > 0.0 || self.mono || self.balance != 0
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct OutConfig {
+    pub volume: f32,
+    pub muted: bool,
+    /// Milliseconds, 0-500.
+    pub delay: u16,
+}
+
+impl Default for OutConfig {
+    fn default() -> Self {
+        Self { volume: 1.0, muted: false, delay: 0 }
+    }
 }
 
 fn default_width() -> u8 {
@@ -50,7 +89,7 @@ fn default_width() -> u8 {
 
 impl Default for Channel {
     fn default() -> Self {
-        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width(), distance: 0 }
+        Self { volume: 1.0, muted: false, device: None, fallback: None, boost: 0.0, spatial: false, width: default_width(), distance: 0, balance: 0, mono: false, second: None, outs: Default::default() }
     }
 }
 
@@ -76,6 +115,8 @@ pub struct Config {
     pub default_channel: Option<String>,
     /// lower-case exe name -> volume inside its channel (missing = 100%).
     pub app_volume: BTreeMap<String, f32>,
+    /// lower-case exe name -> sound profile of its own, one of its channel's (else it sounds like the channel).
+    pub app_profile: BTreeMap<String, String>,
     /// lower-case exe names the user took out of every channel: `default_channel` skips them.
     pub unrouted: BTreeSet<String>,
     /// lower-case exe names whose Windows volume open-sonar set: put back to 100% when it lets go.
@@ -117,12 +158,18 @@ pub struct Config {
     /// Global hotkeys on/off, and action -> key combination (see hotkeys.rs).
     pub hotkeys_enabled: bool,
     pub hotkeys: BTreeMap<String, String>,
+    /// Key combination -> what it does: more hotkeys, made by the user.
+    pub key_actions: BTreeMap<String, crate::remap::Do>,
+    /// false = every remapped key is itself again, until turned on.
+    pub remaps_on: bool,
     /// Ctrl+Alt+O cycles Game + Media through the outputs whose names contain these, in order.
     pub cycle_outputs: Vec<String>,
     /// Tray notifications (battery low, headset on/off, device missing/back, hotkey changes).
     pub notifications: bool,
     /// Turn Media (and optionally Game) down while someone talks in Chat.
     pub duck: DuckConfig,
+    /// Night mode: quiet sounds up and loud ones down, in every output channel.
+    pub night: NightConfig,
     /// Mic monitor: hear the processed mic on the Chat channel's device.
     pub monitor: MonitorConfig,
     /// Virtual 7.1 for the Game channel (needs Steam Streaming Speakers set to 7.1 in Windows).
@@ -139,6 +186,20 @@ pub struct Trial {
     pub note: String,
     /// Local time it was last set.
     pub at: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct NightConfig {
+    pub enabled: bool,
+    /// 0-100.
+    pub strength: u8,
+}
+
+impl Default for NightConfig {
+    fn default() -> Self {
+        Self { enabled: false, strength: 100 }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -280,6 +341,8 @@ pub struct GearProfile {
     pub actuation: Option<BTreeMap<u8, u8>>,
     /// Rapid trigger: key code -> how far it has to come up to let go, in tenths of a mm. Keys not in it: off.
     pub rapid: Option<BTreeMap<u8, u8>>,
+    /// Key code -> what the key does instead (see remap.rs).
+    pub remap: BTreeMap<u8, crate::remap::Do>,
     /// lower-case exe names: the profile is used while one of these apps is in front.
     pub apps: Vec<String>,
     pub screen: Screen,
@@ -628,7 +691,7 @@ pub struct HeadsetConfig {
 }
 
 /// Onboard EQ command: `33` + 10 bands, each 0x14 + gain x 2 (0x00 = -10 dB, 0x28 = +10 dB).
-/// Byte layout from HeadsetControl's notes; not yet confirmed on this headset.
+/// Byte layout from HeadsetControl's notes; untested, and not what a Gen 2 headset uses (headset_eq.rs).
 pub fn eq_command(bands: &[f32]) -> Vec<u8> {
     std::iter::once(0x33).chain((0..10).map(|i| (20.0 + bands.get(i).copied().unwrap_or(0.0).clamp(-10.0, 10.0) * 2.0).round() as u8)).collect()
 }
@@ -712,6 +775,7 @@ impl Default for Config {
             original_pins: BTreeMap::new(),
             default_channel: None,
             app_volume: BTreeMap::new(),
+            app_profile: BTreeMap::new(),
             app_paths: BTreeMap::new(),
             profile: BTreeMap::new(),
             setups: BTreeMap::new(),
@@ -731,9 +795,12 @@ impl Default for Config {
             device_profiles: BTreeMap::new(),
             hotkeys_enabled: true,
             hotkeys: crate::hotkeys::defaults(),
+            key_actions: BTreeMap::new(),
+            remaps_on: true,
             cycle_outputs: vec!["Arctis Nova 7".into(), "SAMSUNG".into()],
             notifications: true,
             duck: DuckConfig::default(),
+            night: NightConfig::default(),
             monitor: MonitorConfig::default(),
             surround: false,
             trials: BTreeMap::new(),
@@ -880,7 +947,7 @@ impl Config {
 
     /// Use device `new` everywhere `old` was chosen.
     pub fn replace_device(&mut self, old: &str, new: &str) {
-        let slots = self.channels.values_mut().flat_map(|c| [&mut c.device, &mut c.fallback]);
+        let slots = self.channels.values_mut().flat_map(|c| [&mut c.device, &mut c.fallback, &mut c.second]);
         let slots = slots.chain(self.setups.values_mut().flat_map(|s| s.values_mut())).chain(self.original_pins.values_mut());
         for d in slots.filter(|d| d.as_deref() == Some(old)) {
             *d = Some(new.to_string());
@@ -927,6 +994,12 @@ pub mod tests {
     pub fn sandbox() {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
+            // What earlier runs left: an hour old, so not of one that is still going.
+            for old in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("open-sonar-test-")) {
+                if old.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 3600)) {
+                    let _ = std::fs::remove_dir_all(old.path());
+                }
+            }
             let d = std::env::temp_dir().join(format!("open-sonar-test-{}", std::process::id()));
             // SAFETY: set once, before the tests that read them use them.
             unsafe {
@@ -1280,6 +1353,7 @@ pub mod tests {
                 light: Some(Light { brightness: 40, keys: BTreeMap::from([(4, "ff8000".into())]) }),
                 actuation: Some(BTreeMap::from([(5, 18)])),
                 rapid: None,
+                remap: BTreeMap::from([(4, crate::remap::Do::Keys(vec![0xe0, 6])), (5, crate::remap::Do::Open(r"C:\a.exe".into()))]),
                 apps: vec!["game.exe".into()],
                 screen: Screen { mode: ScreenMode::Picture, frames: vec!["00".repeat(SCREEN_BYTES)], ..Default::default() },
             }],
@@ -1288,6 +1362,8 @@ pub mod tests {
         c.headset = HeadsetConfig { sidetone: Some(0), eq_bands: Some(vec![1.5; 10]), eq_name: Some("Mine".into()), ..Default::default() };
         c.device_profiles.insert("media".into(), BTreeMap::from([("default".into(), "flat".into())]));
         c.hotkeys.remove("micMute");
+        c.key_actions.insert("Ctrl+Alt+P".into(), crate::remap::Do::Action("gamePreset".into()));
+        c.remaps_on = false;
         c.duck.threshold = 0.2;
         c.save_to(&p);
         let back = Config::load_from(&p).unwrap();

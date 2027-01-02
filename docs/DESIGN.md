@@ -26,9 +26,14 @@ that through `IAudioPolicyConfigFactory`, an interface Windows does not document
 ## EQ without a driver
 
 Muting an app also silences what can be captured from it, so apps on the EQ play into a device nobody hears
-(Steam Streaming Speakers). `src/pipe.rs` captures each app from there, runs the EQ (`src/dsp.rs`) and plays it
+(Steam Streaming Speakers). `src/pipe.rs` captures each app from there, runs the EQ (`dsp/src/lib.rs`) and plays it
 on the channel's real device. This adds 40-50 ms. A sound starts with 20 ms in hand and everything ready goes to the
 device at once, so a busy PC does not make it crackle; `eq.gaps` in the state counts gaps that could be heard.
+
+A channel can play on two devices at once. One pipe then feeds both, each with its own queue, clock correction, volume and
+delay (`pipe::Queue`). Other threads open and close devices, so one that fails or goes away does not hold up the other. Master is
+left out of the app's Windows volume there and applied per device after the limiter, since only one of them can be the one
+whose Windows volume is Master. `open-sonar-cli two-outputs <name> <name> [minutes]` counts gaps on two devices.
 
 Some games use Windows' spatial audio (`ISpatialAudioClient`), and an app's volume does nothing to that. They are
 recognized by it: they can be heard while their session's meter stays at zero. Their volume is applied in the pipe, so it
@@ -37,18 +42,37 @@ needs the presets (EQ) on.
 If open-sonar stopped, those apps would be silent. So quitting and shutting down move them back first, and a
 watchdog restarts the program after a crash.
 
+An output that has been silent for a minute is stopped, and started again with the next sound: while one plays, even
+silence, Windows does not let the PC sleep.
+
+The sound processing is a crate of its own (`dsp/`), built for speed; the rest is built for size.
+
 The mic needs a virtual microphone for other apps to pick: VB-Cable.
 
 ## SteelSeries devices
 
 `src/hid.rs` is the USB layer, `src/gear.rs` keyboards and recognition, `src/headset.rs` the headset,
-`src/screen.rs` the keyboard's screen. The commands are in [GEAR.md](GEAR.md).
+`src/screen.rs` the keyboard's screen. The commands are in [GEAR.md](GEAR.md). `src/bench.rs` has the hands-on tests
+(`open-sonar-cli test`, [HANDS-ON.md](HANDS-ON.md)) and `src/headset_eq.rs` the EQ stored in the headset, which only they use so far.
 
 - Settings live in open-sonar's own config and are sent again when a device comes back. It writes no profiles
   into a device's own memory.
 - While SteelSeries GG runs, open-sonar changes nothing on keyboards: GG repaints them all the time.
 - "Accepted" from a device proves little: some accept a wrong command and ignore it. Look, feel, or read the
   value back.
+
+## Keys that do something else
+
+`src/remap.rs`. A low-level keyboard hook on a thread of its own compares the place of each key (scan code) with a
+table and answers "pass" or "swallow"; another thread sends the new keys, marked so that the hook ignores them. There is
+no hook while no key is changed.
+
+- What a press sent down is what its release lets go, also when the profile changed in between. Pausing and quitting
+  let go at once; after a crash the watchdog does.
+- Windows drops a hook that answers late, without a word. So it is put in again every 5 s, which also covers sleep.
+- While an administrator's window, a password screen or the tray menu is in front, the hook hears nothing. Held keys
+  are let go before and after.
+- Combinations are ordinary Windows hotkeys (`src/hotkeys.rs`) and need no hook.
 
 ## Page
 

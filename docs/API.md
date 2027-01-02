@@ -84,6 +84,8 @@ Everything the mixer page shows. Poll every 1-2 s.
   - `playing` (added 2026-12-30): a stream is running right now.
   - `volume` / `muted`: the app's actual Windows session values (after open-sonar's math).
   - `app_volume`: the user's per-app level inside its channel.
+  - `profile` (added 2026-12-31): `{id, name}` of the sound profile the app has for itself, else `null`: it sounds like
+    its channel.
   - `remembered` (added 2026-12-30): the user placed the app or set its volume. `false` = it only joined
     the channel for new apps; clients can leave those out once they are closed.
 - `headset`: `null` when no Nova 7 dongle is plugged in.
@@ -101,7 +103,9 @@ Everything the mixer page shows. Poll every 1-2 s.
     unchanged, 1 lowered by 12 dB, 2 muted), added 2026-12-30: the value open-sonar last set, else GG's
     database. The headset does not report them reliably.
   - `autoOffMinutes` (0 = never) and `micLedBrightness` 0-3: the value open-sonar last set, else
-    GG's database. `eqPreset` (onboard EQ name): GG's database.
+    GG's database. `eqPreset` (onboard EQ name): GG's database, on a Gen 2 the headset. `onboardEq`: open-sonar can write it.
+  - `eqSlots` (added 2027-01-01): null, or on a Nova 7 Gen 2 `[{"name", "flat"}, ...]`, what the headset itself holds for 2.4 GHz and for
+    Bluetooth. Empty until it was read, about 10 s after the headset came on.
   - Set them with `PUT /api/v1/headset/settings`.
 - `eq`: the sound-profile EQ.
   - `available`: the silent device "Steam Streaming Speakers" is present.
@@ -162,10 +166,24 @@ A setup is a saved device for each channel; applying one switches every channel 
 Body: any of `{"volume": 0.5, "muted": true, "device": "<id>" | null, "fallback": "<id>" | null}`, and for game, chat,
 media and aux (added 2026-12-30) `"boost"` (0-12 dB above 100%), `"spatial"` (bool), `"width"` (0-100, focused to immersive) and `"distance"` (0-100, close to
 far; added 2026-12-31). These work while EQ is on. Spatial on Game also takes real 7.1 where the silent device is set to it (`PUT /api/v1/surround`).
+`"balance"` (-100 left to 100 right, 0 = middle) and `"mono"` (bool), added 2026-12-31 for the same channels: balance only makes a
+side quieter. While `mono` is true, `spatial` has no effect.
 `device` and `fallback` are not allowed on `master`. Replies with the full state.
+
+Two outputs at once (added 2026-12-31), for game, chat, media and aux: `"second": "<output id>" | null` also plays the channel
+there, and `"outs": [{"volume": 0-1, "muted": bool, "delay": 0-500}, {...}]` is what `device` and `second` have for themselves;
+fields left out stay as they are. Both are in `channels[]` of the state. It needs a real `device` (not `null`) and the EQ
+on. While one of the two is missing the other goes on without a break, and `activeDevice` is the one that plays.
 
 Mic mute = `PUT /api/v1/channels/mic {"muted": true}`. This mutes the Windows mic device. The
 headset's own mute button is reported as `headset.micMuted`; the button can't be set from the PC.
+
+### `POST /api/v1/walk` (added 2026-12-31)
+
+`{"channel": "game" | "chat" | "media" | "aux" | null}`: footsteps that walk around you, with that channel's preset, effects,
+volume, mute and device. Ask again every second: without that they stop after 2.5 s; `null` stops them at once. Replies with
+`{"at": 0-1, "seconds": 12, "around": bool}`: how far into a lap what is heard now is. `around`: clockwise from the front
+at `at` x 360 degrees (7.1); else stereo, between the left and the right speaker at sin(`at` x 2 pi).
 
 ### `PUT /api/v1/channels/{id}/device-profile` (stable, added 2026-12-21)
 
@@ -206,10 +224,13 @@ Body: any of:
 - `"channel": "game" | "chat" | "media" | "aux" | null` (`null` = remove from its
   channel; it then also stays out of the channel for new apps)
 - `"volume": 0.0-1.0` (per-app level inside the channel; 1.0 = follow the channel)
+- `"profile": "<profile id>" | null` (added 2026-12-31): a sound profile for this app alone, one of its channel's; 404 for
+  any other. It comes before the one for the device and the channel's own, and is forgotten when the app moves to another
+  channel or the profile is deleted.
 
 A key left out is left unchanged. Replies with the full state. Final session volume = `volume` ×
-channel × master × ChatMix (master is left out on the default output, where Windows applies it; ChatMix is applied only when the channel plays straight to a real
-device, not through Sonar's virtual devices).
+channel × master × ChatMix (master is left out on the default output, where Windows applies it; ChatMix is the
+headset's dial and counts only for what plays on the headset).
 
 ### `PUT /api/v1/default-channel` (stable)
 
@@ -293,6 +314,29 @@ Body: `{"mm": 0.1-4.0, "keys": [codes]}`. Without `keys` it changes every adjust
 
 Rapid trigger, on models with it: `{"mm": 0.4, "keys": [26, 4]}`, or `{"off": true}`. Without `keys` it is for all of them.
 
+### `PUT /api/v1/gear/{name}/remap` (added 2026-12-31)
+
+What keys do instead, in the active profile: `{"keys": [57], "do": {"keys": [224]}}` makes Caps Lock a Ctrl key;
+`"do": null` makes them themselves again. `do` is one of:
+
+| | |
+|---|---|
+| `{"keys": [224, 6]}` | USB key codes: one key, or Ctrl, Shift, Alt and Win (224-227, right 228, 229, 231) and then a key. `[]` = nothing |
+| `{"media": "playPause"}` | or `next`, `previous`, `stop`, `volumeUp`, `volumeDown`, `mute` |
+| `{"open": "C:\\Games\\game.exe"}` | an app, file or folder that is there, by its full path |
+| `{"profile": "FPS"}` | that profile, on every keyboard here that has one with this name |
+| `{"action": "micMute"}` | `{channel}Up`, `Down`, `Mute` or `Preset` (the next one of your own presets), `masterUp`, `masterDown`, `masterMute`, `chatMixGame`, `chatMixChat`, `cycleOutput` |
+
+Each device in `GET /api/v1/gear` has `remap` (`{code: do}`). It also works while GG runs: nothing is sent to the
+keyboard. 400 with the reason for keys that cannot be changed (SteelSeries key, right Alt) or sent (Win+L,
+Ctrl+Alt+Del, right Alt).
+
+### `PUT /api/v1/remaps` (added 2026-12-31)
+
+Body `{"enabled": bool}`: off makes every key itself again at once; the remaps stay stored. `remaps` in
+`GET /api/v1/gear` is `{"enabled", "blockedBy"}`; `blockedBy` is the last app in front that runs as administrator
+(Windows keeps remaps away from it), or null. Replies like `GET /api/v1/gear`.
+
 ### `GET` and `PUT /api/v1/gear/{name}/screen` (added 2026-12-30)
 
 The keyboard's screen in the active profile. `PUT` takes any of these fields and replies like
@@ -352,12 +396,28 @@ contains one of config `cycle_outputs`, default Arctis Nova 7 then SAMSUNG). Bod
 plus one key (letter, digit, F1-F24, Up, Down, Left, Right, PgUp, PgDn, Home, End, Space, Insert,
 Delete). 400 on an unknown action or bad combo. Replies with the full state.
 
+400 too when the combination is in `keyActions`.
+
+### `PUT /api/v1/key-actions` (added 2026-12-31)
+
+More combinations: `{"keys": "Ctrl+Alt+P", "do": {...}}` with a `do` as for `remap` above; `"do": null` removes it,
+`"replaces": "Ctrl+Alt+K"` takes the place of that one. State has them as `keyActions: {combo: do}`; one that another
+program already uses is in `hotkeys.failed`. They are on while `hotkeys.enabled` is. A `do` with `keys` is sent when
+the combination is let go. 400 with the reason if the combination is used already. At most 50. Replies with the
+full state.
+
 ### `PUT /api/v1/notifications` (stable, added 2026-12-21)
 
 State has `notifications: bool`. Body `{"enabled": bool}`. Tray notifications: headset battery at
 15% or lower (once until it charges), headset turned off / on, a channel's device unavailable
 (playing on its fallback) and back, and hotkey actions (mic mute, output switch). At most one per
 kind every 30 s. Replies with the full state.
+
+### `PUT /api/v1/night` (added 2026-12-31)
+
+`{"enabled": bool, "strength": 0-100}`, either field. Night mode: in every output channel quiet sounds go up and loud ones
+down at once, each app by itself. It replaces a profile's `smartVolume` while it is on and needs the EQ on. Replies with the full
+state, which has `night` with the same fields.
 
 ### `PUT /api/v1/ducking` (stable, added 2026-12-21)
 
@@ -381,13 +441,22 @@ Steam Streaming Speakers is set to 7.1 in Windows (`sinkChannels` = 8; the one W
 Sound settings › More sound settings › Playback › Steam Streaming Speakers › Configure › 7.1
 Surround). `apps` = Game apps running in 7.1 now. Body `{"enabled": bool}`.
 
-### `PUT /api/v1/headset/eq` (stable, added 2026-12-21)
+### `PUT /api/v1/headset/eq` (untested, added 2026-12-21)
 
 Writes the headset's onboard EQ (10 bands, -10..+10 dB in 0.5 steps). Body: `{"flat": true}`,
 `{"bands": [10 numbers], "name"?: "..."}`, or `{"channel": "media", "profile": "<id>"}` (that
 profile's 10 band gains; disabled bands count as 0). Saved and sent again whenever the headset
-comes on; `headset.settings.eqPreset` then shows its name. 409 while GG runs. Byte layout from
-HeadsetControl's notes, not yet confirmed on this headset.
+comes on; `headset.settings.eqPreset` then shows its name. 409 while GG runs.
+
+Untested: the byte layout is from HeadsetControl's notes and nobody has confirmed it on a headset. A reply of 200, or
+the name in `eqPreset`, only says that it was sent.
+
+**Nova 7 Gen 2** (since 2027-01-01) has another format (see "Headset EQ" in [GEAR.md](GEAR.md)) and two EQs:
+`"for": "2.4ghz"` (default) or `"bluetooth"`; the other models answer 409 to `bluetooth`. A profile keeps its own frequencies, and a low-pass or
+high-pass band is refused (400). If it boosts anything, a band that does nothing becomes a shelf that lowers everything by as
+much, so that loud music does not distort. The reply comes after about 2 s, when the headset was read back and holds the EQ. It
+stays in the headset and is not sent again. 409 when the headset is off or holds something else afterwards; the old EQ is
+then put back. What the headset held before the first write is kept in `%APPDATA%\open-sonar\headset-eq-backup.json`.
 
 ### `GET /api/v1/doctor` (stable, added 2026-12-21)
 
@@ -402,7 +471,7 @@ CPU (1.5 s sample) / RAM. `open-sonar-cli doctor` prints the same in a terminal.
 The page's "Try it" checklist. State has `trials: {id: {"result": "works"|"problem"|"", "note": "...", "at": "2026-12-21 15:55:44.979"}}`.
 Body `{"result": ..., "note"?: "..."}`. Ids used by the page: micTest, hearMyself, ducking,
 hotkeys, notifications, fallback, devicePin, headsetSettings, onboardEq, mirrorMute, defaults,
-surround, impactNoise, crashRecovery, reboot, longListen. Replies with the full state.
+surround, impactNoise, crashRecovery, reboot, longListen, appPreset, twoOutputs, walk, nightMode. Replies with the full state.
 
 ### `PUT /api/v1/mirror-headset-mute` (stable, added 2026-12-21)
 

@@ -26,6 +26,18 @@ struct BlobVariant {
 
 pub const RATE: u32 = 48_000;
 
+/// Whether this Windows can capture one app. Microsoft promises it for Windows 11 only; OBS uses it on
+/// Windows 10 since 2004. Where it fails, an app on the silent device would never be heard.
+pub fn works() -> bool {
+    static YES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering::Relaxed;
+    YES.load(Relaxed) || {
+        let ok = open(std::process::id()).map_err(|e| log!("this Windows cannot capture an app's sound: {e}")).is_ok();
+        YES.store(ok, Relaxed);
+        ok
+    }
+}
+
 /// Capture client for `pid`'s audio tree as 48 kHz stereo f32.
 pub fn open(pid: u32) -> windows_core::Result<(IAudioClient, IAudioCaptureClient)> {
     open_channels(pid, 2, None)

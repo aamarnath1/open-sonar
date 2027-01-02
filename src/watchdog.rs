@@ -41,6 +41,7 @@ pub fn run(pid: u32) {
     if code == 0 {
         return;
     }
+    crate::remap::release_after_crash();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let recent = record_crash(now);
     if recent >= MAX_CRASHES {

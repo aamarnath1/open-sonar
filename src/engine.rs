@@ -2,7 +2,7 @@
 //! pins each app in a channel to the channel's device and sets its volume/mute.
 
 use crate::audio::{self, Session};
-use crate::config::{ALL_CHANNELS, Channel, Config, OUTPUT_CHANNELS};
+use crate::config::{ALL_CHANNELS, Channel, Config, OUTPUT_CHANNELS, OutConfig};
 use crate::headset;
 use crate::policy::Policy;
 use serde::Serialize;
@@ -92,6 +92,9 @@ pub struct Snapshot {
     pub mic_status: String,
     /// Channels of the silent device's format, when surround is on (8 = set to 7.1).
     pub sink_channels: Option<u16>,
+    /// The walking test sound goes all the way around (7.1), not only from left to right.
+    #[serde(skip)]
+    pub walk_around: bool,
     /// Pipes running virtual 7.1 right now.
     pub surround_apps: usize,
 }
@@ -129,6 +132,8 @@ struct Engine {
     pipes: HashMap<u32, crate::pipe::Pipe>,
     /// The processed-mic pipe (real mic -> mic profile -> CABLE Input), while something listens.
     mic_pipe: Option<crate::pipe::Pipe>,
+    /// The walking test sound, and the channel it walks on.
+    walk: Option<(String, crate::pipe::Pipe)>,
     /// exe -> whether Windows' app volume reaches its sound (see `Reach`).
     reach: HashMap<String, Reach>,
     /// exe -> an app that plays on two devices at once (see `Apart`).
@@ -256,8 +261,8 @@ pub fn run(state: State, first_run: bool, rx: Receiver<Cmd>, tx: Sender<Cmd>) {
     };
     let events: IMMNotificationClient = DeviceEvents(tx.clone()).into();
     let _ = unsafe { e.RegisterEndpointNotificationCallback(&events) };
-    let policy = Policy::new().ok();
-    let mut eng = Engine { state, master: None, audio: audio::Cache::new(e.clone(), tx.clone()), tx, e, policy, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, reach: HashMap::new(), apart: HashMap::new(), parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, listening_closely: false, first_pass: true, monitor_level: Default::default() };
+    let mut eng = Engine::new(state, e, tx);
+    eng.policy = Policy::new().ok();
     match crate::policy::Defaults::new() {
         Ok(d) => eng.defaults = Some(d),
         Err(e) => log!("engine: PolicyConfig (Windows default devices) unavailable: {e}"),
@@ -319,6 +324,10 @@ fn names(devs: &[audio::Device]) -> HashMap<String, String> {
 }
 
 impl Engine {
+    fn new(state: State, e: IMMDeviceEnumerator, tx: Sender<Cmd>) -> Self {
+        Self { state, master: None, audio: audio::Cache::new(e.clone(), tx.clone()), tx, e, policy: None, pins: HashMap::new(), mic: None, pipes: HashMap::new(), mic_pipe: None, walk: None, reach: HashMap::new(), apart: HashMap::new(), parents: HashMap::new(), labels: HashMap::new(), missing: HashSet::new(), headset_mute: None, defaults: None, listening_closely: false, first_pass: true, monitor_level: Default::default() }
+    }
+
     /// First run: copy what Sonar does today, so turning routing on changes nothing audible.
     /// Channel devices become Sonar's virtual devices and apps Sonar pinned join that channel.
     fn import_from_sonar(&mut self) {
@@ -369,7 +378,7 @@ impl Engine {
         let (out_names, in_names) = (names(&outputs), names(&inputs));
 
         // Windows takes a USB device in another port for a new one: follow it there.
-        let chosen: BTreeSet<String> = cfg.channels.values().flat_map(|c| [&c.device, &c.fallback]).flatten().cloned().collect();
+        let chosen: BTreeSet<String> = cfg.channels.values().flat_map(|c| [&c.device, &c.fallback, &c.second]).flatten().cloned().collect();
         for old in chosen.iter().filter(|d| !out_names.contains_key(*d) && !in_names.contains_key(*d)) {
             let Some(name) = audio::device_name(&self.e, old) else { continue };
             let Some(new) = moved_to(&name, out_names.iter().chain(&in_names)) else { continue };
@@ -383,8 +392,11 @@ impl Engine {
         // For this pass, a channel whose device is missing (TV off, dongle unplugged) plays on its
         // fallback; it goes back by itself when the device returns. Log each change once.
         let mut missing = HashSet::new();
+        // channel -> the devices it plays on now, if it has a second one.
+        let mut both: HashMap<String, Vec<(String, OutConfig)>> = HashMap::new();
         for (ch, c) in cfg.channels.iter_mut() {
             let names = if ch == "mic" { &in_names } else { &out_names };
+            both.insert(ch.clone(), two_devices(c, |d| names.contains_key(d)));
             let (active, gone) = active_device(c, |d| names.contains_key(d));
             if gone && !self.missing.contains(ch) {
                 let on = active.as_ref().and_then(|d| names.get(d)).map_or("the Windows default", |n| n.as_str());
@@ -407,11 +419,8 @@ impl Engine {
 
         // Master and the default output's Windows volume are one. (volume, mute) for a channel's device:
         let master_dev = self.sync_master(&mut cfg, &out_names);
-        let master = |dev: Option<&String>| match &master_dev {
-            Some(linked) if dev.is_none_or(|d| d == linked) => 1.0, // Windows applies it
-            Some(_) => cfg.master_rest,
-            None => cfg.master.volume,
-        };
+        let (master_rest, master_volume) = (cfg.master_rest, cfg.master.volume);
+        let master = |dev: Option<&String>| master_on(dev, master_dev.as_ref(), master_rest, master_volume);
 
         let live: HashSet<u32> = render.iter().chain(&capture).map(|s| s.pid).collect();
         self.pins.retain(|(pid, _), _| live.contains(pid));
@@ -422,11 +431,19 @@ impl Engine {
         let (mut volume_set, mut volume_freed) = (BTreeSet::new(), BTreeSet::new());
         let mut new_apart = BTreeSet::new();
         let sink = outputs.iter().find(|d| d.name.contains(SINK_NAME)).map(|d| d.id.clone());
-        let (headset, profiles) = {
+        let (headset, profiles, own_eqs) = {
             let st = crate::lock(&self.state);
-            (st.headset.clone(), channel_eqs(&cfg, &st.profiles))
+            (st.headset.clone(), channel_eqs(&cfg, &st.profiles), app_eqs(&cfg, &st.profiles))
         };
-        let eq_on = |ch: &str, c: &Channel| eq_route(cfg.eq, sink.is_some(), profiles.contains_key(ch) || c.spatial || c.boost > 0.0, c, &out_names);
+        let default_name = self.audio.default_id(eRender, eConsole).and_then(|d| out_names.get(&d).cloned());
+        let dial = |ch: &str, dev: Option<&String>| chatmix(ch, dev.map_or(default_name.as_ref(), |d| out_names.get(d)), headset.as_ref());
+        let captures = sink.is_some() && crate::loopback::works();
+        let night = cfg.night.enabled.then_some(cfg.night.strength);
+        let eq_on = |exe: &str, ch: &str, c: &Channel| eq_route(cfg.eq, captures, own_eqs.contains_key(exe) || profiles.contains_key(ch) || !both[ch].is_empty() || c.has_effects() || cfg.night.enabled, c, &out_names);
+        if render.iter().any(|s| !self.parents.contains_key(&s.pid)) {
+            self.parents = audio::parents();
+        }
+        let aside = if cfg.enabled { steps_aside(&render.iter().map(|s| (s.pid, { let exe = s.exe.to_lowercase(); (cfg.rules.get(&exe).map(String::as_str), own_eqs.get(&exe).map(|p| p.id.as_str())) })).collect::<Vec<_>>(), &self.parents) } else { HashSet::new() };
         // Mic processing: EQ on, VB-Cable present, a mic profile chosen, and the mic channel set to
         // a real mic (Sonar's own mic device already has Sonar's processing).
         let cable_in = outputs.iter().find(|d| d.name.starts_with(CABLE_IN)).map(|d| d.id.clone());
@@ -440,6 +457,8 @@ impl Engine {
         let mut duck_base = BTreeMap::new();
         // pid -> the volume an app should have: for our pipes to apply where Windows' own does nothing.
         let mut wanted_volume: HashMap<u32, f32> = HashMap::new();
+        // pid -> the volume its sound has when we capture it, without ducking, and whether that comes on top.
+        let mut comes_at: HashMap<u32, (f32, bool)> = HashMap::new();
         if cfg.enabled {
             for s in &render {
                 let exe = s.exe.to_lowercase();
@@ -460,19 +479,32 @@ impl Engine {
                 // A chosen device that is unplugged (TV off): leave the app where it is.
                 if c.device.as_ref().is_none_or(|d| out_names.contains_key(d)) {
                     let apart = cfg.plays_apart.contains(&exe) || self.apart.get(&exe).is_some_and(|a| a.sure);
-                    let target = if eq_on(ch, c) && !apart { sink.clone() } else { c.device.clone() };
+                    let target = if eq_on(&exe, ch, c) && !apart && !aside.contains(&s.pid) { sink.clone() } else { c.device.clone() };
                     self.pin(s, eRender, target, &cfg, &mut new_originals);
                 }
                 let app = cfg.app_volume.get(&exe).copied().unwrap_or(1.0);
-                let mix = chatmix(ch, c, headset.as_ref(), &out_names);
-                let mut volume = app * mix * c.volume * master(c.device.as_ref());
-                if crate::duck::applies(&cfg.duck, ch) {
-                    duck_base.insert(s.pid, volume);
+                // On two devices each gets its own part of Master, after the pipe.
+                // (Not yet while it still has a pipe for one device: that one would be too loud for a moment.)
+                let two = Some(&s.device_id) == sink.as_ref() && !both[ch].is_empty() && eq_on(&exe, ch, c) && self.pipes.get(&s.pid).is_none_or(|p| p.several());
+                let mut volume = app * c.volume * if two { 1.0 } else { dial(ch, c.device.as_ref()) * master(c.device.as_ref()) };
+                let ducks = crate::duck::applies(&cfg.duck, ch);
+                if two {
+                    comes_at.insert(s.pid, (volume, ducks));
+                } else {
+                    comes_at.entry(s.pid).or_insert((volume, ducks));
+                }
+                if ducks {
+                    duck_base.entry(s.pid).and_modify(|v: &mut f32| *v = v.min(volume)).or_insert(volume);
                     volume *= crate::duck::gain();
                 }
                 let muted = c.muted || cfg.master.muted;
                 set_session(s, volume, muted);
-                wanted_volume.insert(s.pid, if muted { 0.0 } else { volume });
+                let wanted = if muted { 0.0 } else { volume };
+                if two {
+                    wanted_volume.insert(s.pid, wanted);
+                } else {
+                    wanted_volume.entry(s.pid).or_insert(wanted);
+                }
                 if !cfg.volume_set.contains(&exe) {
                     volume_set.insert(exe);
                 }
@@ -502,22 +534,21 @@ impl Engine {
         // Anything of ours playing on the silent device is re-played to where it belongs, with the
         // channel's EQ when that is on, flat otherwise (e.g. after routing was turned off, until the
         // app reopens its sound). Never leave one of our apps silent.
-        let mut want: HashMap<u32, (Option<String>, Option<String>)> = HashMap::new(); // pid -> (device, eq channel)
+        let mut want: HashMap<u32, (Option<String>, Option<(String, String)>)> = HashMap::new(); // pid -> (device, eq channel and app)
         if let Some(sink) = &sink {
             let on_sink: Vec<&Session> = render.iter().filter(|s| &s.device_id == sink).collect();
-            let pids: HashSet<u32> = on_sink.iter().map(|s| s.pid).collect();
-            if render.iter().any(|s| !self.parents.contains_key(&s.pid)) {
-                self.parents = audio::parents();
-            }
             let parents = &self.parents;
             let streams: Vec<(u32, &str, bool)> = render.iter().map(|s| (s.pid, s.device_id.as_str(), s.active)).collect();
+            // A launcher that steps aside keeps its pipe only until its own sound has left the silent device.
+            let left = |pid: u32| aside.contains(&pid) && !streams.contains(&(pid, sink.as_str(), true));
+            let pids: HashSet<u32> = on_sink.iter().filter(|s| !owns_sink(&s.exe.to_lowercase()) && !left(s.pid)).map(|s| s.pid).collect();
             // An actual device instead of "Windows default", so a pipe moves when the default does.
             let default_out = self.audio.default_id(eRender, eConsole).filter(|d| d != sink);
             let now = Instant::now();
             let mut apart = HashMap::new();
             for s in &on_sink {
                 let exe = s.exe.to_lowercase();
-                if owns_sink(&exe) || apart.contains_key(&exe) {
+                if owns_sink(&exe) || apart.contains_key(&exe) || aside.contains(&s.pid) {
                     continue;
                 }
                 let (here, away) = (runs(s.pid, true, sink, &streams, parents), runs(s.pid, false, sink, &streams, parents));
@@ -541,19 +572,19 @@ impl Engine {
                     continue;
                 }
                 let exe = s.exe.to_lowercase();
-                if owns_sink(&exe) {
+                if owns_sink(&exe) || left(s.pid) {
                     continue;
                 }
                 let rule = cfg.rules.get(&exe).filter(|_| cfg.enabled).and_then(|ch| Some((ch, cfg.channels.get(ch)?)));
                 let original = cfg.original_pins.get(&format!("{exe}|out")).cloned();
                 let target = match (rule, original) {
-                    (Some((ch, c)), _) => Some((c.device.clone().filter(|d| out_names.contains_key(d)), eq_on(ch, c).then(|| ch.clone()))),
+                    (Some((ch, c)), _) => Some((c.device.clone().filter(|d| out_names.contains_key(d)), eq_on(&exe, ch, c).then(|| (ch.clone(), exe.clone())))),
                     (None, Some(orig)) => Some((orig.filter(|d| d != sink && out_names.contains_key(d)), None)),
                     (None, None) => None,
                 };
                 if let Some((dev, ch)) = target {
                     let apart = cfg.plays_apart.contains(&exe) || self.apart.get(&exe).is_some_and(|a| a.sure);
-                    if needs_pipe(s.pid, sink, ch.is_some(), apart, &streams, parents) {
+                    if aside.contains(&s.pid) || needs_pipe(s.pid, sink, ch.is_some(), apart, &streams, parents) {
                         want.insert(s.pid, (dev.or_else(|| default_out.clone()), ch));
                     }
                 }
@@ -561,26 +592,33 @@ impl Engine {
         }
         // Virtual 7.1 for Game: only when the silent device really takes 8 channels.
         let sink_channels = if cfg.surround { sink.as_deref().and_then(|id| audio::mix_channels(&self.e, id)) } else { None };
-        let surround = |ch: &Option<String>| cfg.surround && sink_channels == Some(8) && ch.as_deref() == Some("game");
-        self.pipes.retain(|pid, p| p.alive() && want.get(pid).is_some_and(|(dev, ch)| &p.device == dev && p.surround == surround(ch)));
+        let surround = |ch: &Option<(String, String)>| cfg.surround && !cfg.channels["game"].mono && sink_channels == Some(8) && ch.as_ref().is_some_and(|(ch, _)| ch == "game");
+        let outs = |ch: &Option<(String, String)>| -> Option<Vec<crate::pipe::Out>> {
+            let (name, _) = ch.as_ref()?;
+            let list = both.get(name).filter(|l| !l.is_empty())?;
+            Some(list.iter().map(|(d, o)| crate::pipe::Out { device: d.clone(), gain: if o.muted { 0.0 } else { o.volume * dial(name, Some(d)) * master(Some(d)) }, delay: o.delay as usize * crate::loopback::RATE as usize / 1000 }).collect())
+        };
+        // On two devices one may go or change without a break on the other, so those pipes go on.
+        self.pipes.retain(|pid, p| p.alive() && want.get(pid).is_some_and(|(dev, ch)| if p.several() { outs(ch).is_some() } else { outs(ch).is_none() && &p.device == dev } && p.surround == surround(ch)));
         let mut eq_apps = Vec::new();
         for (pid, (dev, ch)) in want {
             // Changes when the channel, its profile or the profile's settings change.
-            let c = ch.as_ref().and_then(|c| cfg.channels.get(c)).cloned().unwrap_or_default();
-            let key = ch.as_ref().map(|name| {
-                let p = profiles.get(name).map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
-                format!("{p}|{}|{}|{}", c.boost, if c.spatial { c.width as i32 } else { -1 }, c.distance)
-            }).unwrap_or_default();
-            let eq = || {
-                let eq = ch.as_ref().and_then(|c| profiles.get(c)).map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost);
-                // 7.1 is mixed for headphones already: it only gets the room.
-                if c.spatial { eq.with_spatial(c.width as f32 / 100.0, c.distance as f32 / 100.0, surround(&ch), crate::loopback::RATE as f32) } else { eq }
-            };
+            let c = ch.as_ref().and_then(|(c, _)| cfg.channels.get(c)).cloned().unwrap_or_default();
+            let profile = ch.as_ref().and_then(|(ch, exe)| own_eqs.get(exe).or_else(|| profiles.get(ch)));
+            let key = ch.as_ref().map(|_| sound_key(&c, profile, night)).unwrap_or_default();
+            let eq = || sound(&c, profile, night, surround(&ch));
+            let outs = outs(&ch);
+            if let (Some(p), Some(outs)) = (self.pipes.get(&pid), &outs) {
+                p.play_on(outs.clone());
+            }
             match self.pipes.get_mut(&pid) {
                 Some(p) if p.key != key => p.set_eq(eq(), key.clone()),
                 Some(_) => {}
                 None => {
-                    let opts = crate::pipe::Options { surround: surround(&ch), ..Default::default() };
+                    if outs.is_some() {
+                        let _ = self.tx.send(Cmd::Wake); // its volume in Windows changes now
+                    }
+                    let opts = crate::pipe::Options { surround: surround(&ch), outs, ..Default::default() };
                     self.pipes.insert(pid, crate::pipe::Pipe::start_with(crate::pipe::Source::Process(pid), dev, eq(), key.clone(), opts));
                 }
             }
@@ -605,8 +643,41 @@ impl Engine {
             }
             *r = next;
             self.listening_closely |= matches!(next, Reach::Unsure(..)) && heard > 1e-3;
+            let (volume, ducks) = comes_at.get(pid).copied().unwrap_or((1.0, false));
+            pipe.comes_at(volume, ducks);
             pipe.set_volume(if next == Reach::No { wanted_volume.get(pid).copied().unwrap_or(1.0) } else { 1.0 });
         }
+
+        // The walking test sound takes the same way as an app of its channel.
+        let walk = crate::walk::channel().filter(|ch| OUTPUT_CHANNELS.contains(&ch.as_str()));
+        if let Some(name) = walk {
+            let c = &cfg.channels[&name];
+            let on = eq_on("", &name, c);
+            let ch = on.then(|| (name.clone(), String::new()));
+            let dev = c.device.clone().filter(|d| out_names.contains_key(d)).or_else(|| self.audio.default_id(eRender, eConsole).filter(|d| Some(d) != sink.as_ref()));
+            let (outs, around) = (outs(&ch), surround(&ch));
+            let volume = if c.muted || cfg.master.muted { 0.0 } else { c.volume * if outs.is_some() { 1.0 } else { dial(&name, dev.as_ref()) * master(dev.as_ref()) } };
+            let profile = profiles.get(&name).filter(|_| on);
+            let key = if on { sound_key(c, profile, night) } else { String::new() };
+            let eq = || if on { sound(c, profile, night, around) } else { crate::profiles::flat() };
+            let fits = |p: &crate::pipe::Pipe| p.alive() && p.surround == around && p.several() == outs.is_some() && (p.several() || p.device == dev);
+            if !self.walk.as_ref().is_some_and(|(ch, p)| *ch == name && fits(p)) {
+                self.walk = None;
+                let opts = crate::pipe::Options { surround: around, outs: outs.clone(), ..Default::default() };
+                self.walk = Some((name, crate::pipe::Pipe::start_with(crate::pipe::Source::Made(crate::walk::steps(around)), dev.clone(), eq(), key.clone(), opts)));
+            }
+            if let Some((_, p)) = &mut self.walk {
+                p.set_volume(volume);
+                p.comes_at(volume, false);
+                if p.key != key {
+                    p.set_eq(eq(), key);
+                }
+                p.play_on(outs.unwrap_or_default());
+            }
+        } else {
+            self.walk = None;
+        }
+        let walk_around = self.walk.as_ref().is_some_and(|(_, p)| p.surround);
 
         // The mic pipe runs while one of our apps records from CABLE Output (with the mic profile
         // when mic processing is on, flat otherwise, so an app left there still hears the mic).
@@ -723,10 +794,11 @@ impl Engine {
             apps: apps(&render, &st.config, &out_names, &self.labels),
             error: self.policy.is_none().then(|| "per-app routing API unavailable on this Windows build".into()),
             eq_apps,
-            eq_available: sink.is_some(),
+            eq_available: captures,
             mic_fx: mic_fx && self.mic_pipe.is_some(),
             mic_status: mic_status.to_string(),
             sink_channels,
+            walk_around,
             surround_apps: self.pipes.values().filter(|p| p.surround).count(),
             mic_fx_available: cable_in.is_some() && cable_out.is_some(),
             default_output: self.audio.default_id(eRender, eConsole),
@@ -855,12 +927,20 @@ impl Engine {
     /// where they were), so they are not left silent once our pipes stop. Their open streams only
     /// move when they reopen them.
     fn quit(&mut self) {
+        // On two devices the first one's own volume, Master and the dial come after the pipe. Without it they go
+        // into the app's volume, so nothing gets louder.
+        for s in audio::sessions(&self.e, eRender).unwrap_or_default() {
+            if let Some(gain) = self.pipes.get(&s.pid).and_then(|p| p.first_gain()) {
+                set_session(&s, s.volume * gain, s.muted);
+            }
+        }
         if let Some(policy) = &self.policy {
             let cfg = crate::lock(&self.state).config.clone();
             unpin(&self.e, policy, &cfg);
         }
         self.pipes.clear();
         self.mic_pipe = None;
+        self.walk = None;
         crate::config::flush(&self.state);
     }
 
@@ -939,12 +1019,33 @@ fn mirror_mute(enabled: bool, last: Option<bool>, now: Option<bool>) -> Option<b
 }
 
 /// Device a channel plays on now, and whether its own device is missing: its device while it is
-/// present; while it is missing, the fallback if that is present, else the Windows default (None).
+/// present; while it is missing, the second one it plays on anyway, or the fallback if that is present, else the
+/// Windows default (None).
 pub fn active_device(c: &Channel, present: impl Fn(&str) -> bool) -> (Option<String>, bool) {
     match &c.device {
-        Some(d) if !present(d) => (c.fallback.clone().filter(|f| present(f)), true),
+        Some(d) if !present(d) => (c.second.clone().filter(|s| present(s) && !c.outs[1].muted).or_else(|| c.fallback.clone()).filter(|f| present(f)), true),
         d => (d.clone(), false),
     }
+}
+
+/// What open-sonar itself does for Master on a device. `linked`: the one whose Windows volume is Master.
+fn master_on(dev: Option<&String>, linked: Option<&String>, rest: f32, volume: f32) -> f32 {
+    match linked {
+        Some(linked) if dev.is_none_or(|d| d == linked) => 1.0, // Windows applies it
+        Some(_) => rest,
+        None => volume,
+    }
+}
+
+/// The devices a channel with a second one plays on now, with what each has for itself. Empty = it plays on
+/// one device like any channel: no second one, the same twice, both missing, the first is "Windows default", or the
+/// first is missing and the second muted (then the spare device plays, see `active_device`).
+fn two_devices(c: &Channel, present: impl Fn(&str) -> bool) -> Vec<(String, OutConfig)> {
+    let (Some(first), Some(second)) = (&c.device, &c.second) else { return Vec::new() };
+    if first == second || !present(first) && c.outs[1].muted {
+        return Vec::new();
+    }
+    [first, second].into_iter().cloned().zip(c.outs.iter().cloned()).filter(|(d, _)| present(d)).collect()
 }
 
 /// Until when the page's "Test mic" keeps the processed-mic pipe running.
@@ -1016,6 +1117,20 @@ fn eq_route(eq: bool, sink: bool, profile: bool, c: &Channel, names: &HashMap<St
     eq && sink && profile && c.device.as_ref().and_then(|d| names.get(d)).is_some_and(|n| !n.starts_with("SteelSeries Sonar"))
 }
 
+/// Everything that makes up the sound of a channel or an app, to see when it changed.
+fn sound_key(c: &Channel, profile: Option<&crate::profiles::Profile>, night: Option<u8>) -> String {
+    let p = profile.map(|p| format!("{}:{}", p.id, p.revision())).unwrap_or_default();
+    format!("{p}|{}|{}|{}|{}|{}|{night:?}", c.boost, if c.in_space() { c.width as i32 } else { -1 }, c.distance, c.balance, c.mono)
+}
+
+/// That sound, ready to run. `placed`: 7.1 that is mixed for headphones already, so it only gets the room.
+fn sound(c: &Channel, profile: Option<&crate::profiles::Profile>, night: Option<u8>, placed: bool) -> dsp::Eq {
+    let eq = profile.map_or_else(crate::profiles::flat, |p| p.build()).with_boost(c.boost).with_sides(c.mono, c.balance);
+    let rate = crate::loopback::RATE as f32;
+    let eq = if let Some(n) = night { eq.with_night(n as f32 / 100.0, rate) } else { eq };
+    if c.in_space() { eq.with_spatial(c.width as f32 / 100.0, c.distance as f32 / 100.0, placed, rate) } else { eq }
+}
+
 /// Selected profile for each output channel whose EQ would do something.
 fn channel_eqs(cfg: &Config, profiles: &[crate::profiles::Profile]) -> HashMap<String, crate::profiles::Profile> {
     crate::config::ALL_CHANNELS
@@ -1027,6 +1142,27 @@ fn channel_eqs(cfg: &Config, profiles: &[crate::profiles::Profile]) -> HashMap<S
             Some((ch.to_string(), p.clone()))
         })
         .collect()
+}
+
+/// The profiles that apps have for themselves. One that was deleted, or belongs to another channel than the
+/// app is in now, does not count: the app sounds like its channel again.
+fn app_eqs(cfg: &Config, profiles: &[crate::profiles::Profile]) -> HashMap<String, crate::profiles::Profile> {
+    cfg.app_profile.iter().filter_map(|(exe, id)| Some((exe.clone(), profiles.iter().find(|p| Some(&p.channel) == cfg.rules.get(exe) && &p.id == id)?.clone()))).collect()
+}
+
+/// An app's channel, and its own profile.
+type Way<'a> = (Option<&'a str>, Option<&'a str>);
+
+/// Launchers that go straight to their device for now, without a preset: capture always takes an app with
+/// everything it started, so a game with a preset of its own needs its launcher out of the way.
+/// The same if the game is in another channel.
+/// `apps`: (pid, its channel and own profile) of everything with sound.
+fn steps_aside(apps: &[(u32, Way)], parents: &HashMap<u32, u32>) -> HashSet<u32> {
+    if apps.windows(2).all(|w| w[0].1 == w[1].1) {
+        return HashSet::new();
+    }
+    let own: HashMap<u32, Way> = apps.iter().copied().collect();
+    apps.iter().flat_map(|(pid, mine)| ancestors(*pid, parents).filter(|p| own.get(p).is_some_and(|theirs| theirs != mine)).collect::<Vec<_>>()).collect()
 }
 
 /// Parent, grandparent, ... of `pid`.
@@ -1060,14 +1196,13 @@ fn runs(pid: u32, on_sink: bool, sink: &str, streams: &[(u32, &str, bool)], pare
     streams.iter().any(|(p, dev, active)| *active && (*dev == sink) == on_sink && (*p == pid || ancestors(*p, parents).any(|a| a == pid)))
 }
 
-/// ChatMix dial: Game and Chat are scaled by the headset dial, like Sonar does. Only when the
-/// channel plays straight to a real device: on Sonar's own devices GG already applies the dial.
-fn chatmix(ch: &str, c: &Channel, headset: Option<&headset::Status>, names: &HashMap<String, String>) -> f32 {
-    let Some(h) = headset.filter(|h| h.connected) else { return 1.0 };
-    let via_sonar = c.device.as_ref().and_then(|d| names.get(d)).is_some_and(|n| n.starts_with("SteelSeries Sonar"));
+/// ChatMix dial: scales Game and Chat where they play on the headset itself, not on a TV or speakers (and not on
+/// Sonar's own devices, where GG applies it). `device`: the name of the output.
+fn chatmix(ch: &str, device: Option<&String>, headset: Option<&headset::Status>) -> f32 {
+    let Some(h) = headset.filter(|h| h.connected && device.is_some_and(|n| n.contains(headset::NAME))) else { return 1.0 };
     match ch {
-        "game" if !via_sonar => h.game as f32 / 100.0,
-        "chat" if !via_sonar => h.chat as f32 / 100.0,
+        "game" => h.game as f32 / 100.0,
+        "chat" => h.chat as f32 / 100.0,
         _ => 1.0,
     }
 }
@@ -1267,6 +1402,34 @@ pub mod tests {
     }
 
     #[test]
+    fn a_second_device_plays_on_when_the_first_goes() {
+        let out = |volume: f32, delay: u16| OutConfig { volume, delay, ..Default::default() };
+        let c = Channel { device: Some("tv".into()), second: Some("hp".into()), fallback: Some("desk".into()), outs: [out(0.5, 0), out(0.8, 120)], ..Channel::default() };
+        let list = |c: &Channel, there: &[&str]| two_devices(c, |d| there.contains(&d)).into_iter().map(|(d, o)| (d, o.volume, o.delay)).collect::<Vec<_>>();
+        let active = |c: &Channel, there: &[&str]| active_device(c, |d| there.contains(&d));
+        let (tv, hp) = (("tv".to_string(), 0.5, 0), ("hp".to_string(), 0.8, 120));
+        assert_eq!(list(&c, &["tv", "hp", "desk"]), [tv.clone(), hp.clone()]);
+        assert_eq!(list(&c, &["hp", "desk"]), std::slice::from_ref(&hp), "TV off: the headset goes on as it was");
+        assert_eq!(active(&c, &["hp", "desk"]), (Some("hp".into()), true), "and the spare device is not needed");
+        assert_eq!(list(&c, &["tv", "desk"]), [tv]);
+        assert_eq!(list(&c, &["desk"]), []);
+        assert_eq!(active(&c, &["desk"]), (Some("desk".into()), true), "both gone: the spare one, as with one device");
+        assert_eq!(list(&Channel { second: Some("tv".into()), ..c.clone() }, &["tv"]), [], "the same twice: an ordinary channel, without a hidden mute");
+        let quiet = Channel { outs: [out(0.5, 0), OutConfig { muted: true, ..Default::default() }], ..c.clone() };
+        assert_eq!((list(&quiet, &["hp", "desk"]), active(&quiet, &["hp", "desk"])), (vec![], (Some("desk".into()), true)), "the one left is muted: the spare one");
+        assert!(list(&Channel { second: None, ..c.clone() }, &["tv", "hp"]).is_empty() && list(&Channel { device: None, ..c }, &["tv", "hp"]).is_empty());
+    }
+
+    #[test]
+    fn master_reaches_both_devices() {
+        let (hp, tv) = ("hp".to_string(), "tv".to_string());
+        // The headset is Windows' default output: its own volume is Master, the TV follows through `rest`.
+        assert_eq!((master_on(Some(&hp), Some(&hp), 0.3, 0.5), master_on(Some(&tv), Some(&hp), 0.3, 0.5)), (1.0, 0.3));
+        // No link (a virtual default output): open-sonar does it on both.
+        assert_eq!((master_on(Some(&hp), None, 0.3, 0.5), master_on(Some(&tv), None, 0.3, 0.5)), (0.5, 0.5));
+    }
+
+    #[test]
     fn headset_mute_mirrors_only_changes() {
         assert_eq!(mirror_mute(true, Some(false), Some(true)), Some(true), "button pressed");
         assert_eq!(mirror_mute(true, Some(true), Some(false)), Some(false), "pressed again");
@@ -1315,19 +1478,16 @@ pub mod tests {
     }
 
     #[test]
-    fn chatmix_scales_game_and_chat_on_real_devices() {
-        let n = names();
+    fn chatmix_scales_game_and_chat_on_the_headset() {
         let dial = |game, chat, connected| headset::Status { connected, battery: 50, charging: false, game, chat, mic_muted: false, settings: Default::default() };
-        let h = dial(100, 40, true);
-        assert_eq!(chatmix("game", &on("hp"), Some(&h), &n), 1.0);
-        assert_eq!(chatmix("chat", &on("hp"), Some(&h), &n), 0.4);
-        let h = dial(25, 100, true);
-        assert_eq!(chatmix("game", &on("hp"), Some(&h), &n), 0.25);
-        assert_eq!(chatmix("chat", &on("hp"), Some(&h), &n), 1.0);
-        assert_eq!(chatmix("media", &on("hp"), Some(&h), &n), 1.0, "only game and chat");
-        assert_eq!(chatmix("game", &on("sonar-game"), Some(&h), &n), 1.0, "GG applies the dial on its devices");
-        assert_eq!(chatmix("game", &on("hp"), Some(&dial(25, 100, false)), &n), 1.0, "headset off");
-        assert_eq!(chatmix("game", &on("hp"), None, &n), 1.0, "no dongle");
+        let (hp, tv, sonar) = ("Headphones (7- Arctis Nova 7)".to_string(), "SAMSUNG (NVIDIA High Definition Audio)".to_string(), "SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)".to_string());
+        let h = dial(0, 40, true);
+        let mix = |ch, device| chatmix(ch, Some(device), Some(&h));
+        assert_eq!((mix("game", &hp), mix("chat", &hp), mix("media", &hp)), (0.0, 0.4, 1.0), "only game and chat");
+        assert_eq!((mix("game", &tv), mix("chat", &tv)), (1.0, 1.0), "the dial does not silence a TV");
+        assert_eq!(mix("game", &sonar), 1.0, "GG applies the dial on its devices");
+        assert_eq!(chatmix("game", Some(&hp), Some(&dial(25, 100, false))), 1.0, "headset off");
+        assert_eq!((chatmix("game", Some(&hp), None), chatmix("game", None, Some(&h))), (1.0, 1.0), "no dongle, no output");
     }
 
     #[test]
@@ -1344,6 +1504,96 @@ pub mod tests {
         assert_eq!(ids(&cfg), want("music"), "not another channel's profile, nor a deleted one");
         cfg.channels.get_mut("media").unwrap().device = Some("tv".into());
         assert_eq!(ids(&cfg), want("film"), "the one remembered for the TV");
+    }
+
+    #[test]
+    fn an_app_can_have_a_profile_of_its_own() {
+        let profile = |id: &str, channel: &str| crate::profiles::Profile {
+            id: id.into(), name: id.into(), channel: channel.into(), preset: false, source: "user".into(), data: serde_json::value::RawValue::from_string("{}".into()).unwrap(),
+        };
+        let list = [profile("bass", "game"), profile("steps", "game"), profile("film", "media")];
+        let mut cfg = Config::default();
+        cfg.rules = [("a.exe", "game"), ("b.exe", "game")].map(|(a, c)| (a.to_string(), c.to_string())).into();
+        cfg.app_profile = [("a.exe", "bass"), ("b.exe", "steps"), ("closed.exe", "bass")].map(|(a, p)| (a.to_string(), p.to_string())).into();
+        let of = |cfg: &Config, list: &[crate::profiles::Profile], exe: &str| app_eqs(cfg, list).get(exe).map(|p| p.id.clone());
+        assert_eq!((of(&cfg, &list, "a.exe"), of(&cfg, &list, "b.exe")), (Some("bass".into()), Some("steps".into())), "two apps in one channel");
+        assert_eq!(of(&cfg, &list, "closed.exe"), None, "in no channel");
+        assert_eq!(of(&cfg, &list[1..], "a.exe"), None, "deleted: like the channel");
+        cfg.rules.insert("a.exe".into(), "media".into());
+        assert_eq!(of(&cfg, &list, "a.exe"), None, "moved to another channel");
+    }
+
+    #[test]
+    fn with_every_effect_off_the_sound_is_the_profiles_own() {
+        let data = r#"{"parametricEQ":{"enabled":true,"filter1":{"enabled":true,"type":"peakingEQ","frequency":200,"gain":5,"qFactor":1}},"generalGain":-2,"smartVolume":{"enabled":true,"loudness":"loud"}}"#;
+        let p = crate::profiles::Profile {
+            id: "p".into(), name: "p".into(), channel: "game".into(), preset: false, source: "user".into(), data: serde_json::value::RawValue::from_string(data.into()).unwrap(),
+        };
+        let noise: Vec<f32> = (0..96_000).map(|i| ((i * 7919 % 1000) as f32 / 1000.0 - 0.5) * 0.5).collect();
+        let run = |mut eq: dsp::Eq| { let mut x = noise.clone(); x.chunks_mut(960).for_each(|c| eq.process(c)); x };
+        assert_eq!(run(sound(&Channel::default(), Some(&p), None, false)), run(p.build()), "to the last bit");
+        assert_eq!(run(sound(&Channel::default(), None, None, false)), noise);
+        assert!(!Channel::default().has_effects() && !Config::default().night.enabled && Config::default().channels.values().all(|c| c.second.is_none()));
+    }
+
+    /// The whole engine, paused (so it changes nothing in Windows), with the walking sound on the silent device.
+    #[test]
+    #[ignore]
+    fn the_walking_sound_follows_its_channel() {
+        let _one = crate::walk::tests::alone();
+        crate::config::tests::sandbox();
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let e = audio::enumerator().unwrap();
+        let outputs = audio::devices(&e, eRender).unwrap();
+        let id = |name: &str| outputs.iter().find(|d| d.name.contains(name)).unwrap().id.clone();
+        let (silent, other) = (id(SINK_NAME), outputs.iter().find(|d| !d.name.contains(SINK_NAME)).unwrap().id.clone());
+        let st = state();
+        let mut eng = Engine::new(st.clone(), e, tx);
+        let mut set = |change: &dyn Fn(&mut Config)| {
+            crate::walk::request(Some("media"));
+            change(&mut crate::lock(&st).config);
+            eng.tick().unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            crate::walk::request(Some("media"));
+            let [l, r] = crate::pipe::tests::listen(2200, &[0.0])[0];
+            let (_, p) = eng.walk.as_ref().unwrap();
+            (20.0 * (l * l + r * r).sqrt().max(1e-6).log10(), p.device.clone(), p.several(), p.alive(), crate::pipe::gaps())
+        };
+        fn media(c: &mut Config) -> &mut Channel {
+            c.channels.get_mut("media").unwrap()
+        }
+        let full = set(&|c| { c.eq = true; c.enabled = false; *media(c) = Channel { device: Some(silent.clone()), boost: 1.0, ..Default::default() } });
+        let half = set(&|c| media(c).volume = 0.5);
+        let boost = set(&|c| media(c).boost = 7.0);
+        let master = set(&|c| c.master.volume = 0.5);
+        let two = set(&|c| { let m = media(c); m.second = Some(other.clone()); m.outs[1].volume = 0.0005; });
+        let one = set(&|c| media(c).outs[0].volume = 0.25);
+        let muted = set(&|c| media(c).muted = true);
+        let moved = set(&|c| { media(c).second = None; media(c).device = Some(other.clone()) });
+        println!("full {full:?}\nhalf {half:?}\nboost {boost:?}\nmaster {master:?}\ntwo {two:?}\nquieter on one {one:?}\nmuted {muted:?}\nmoved {moved:?}");
+        let near = |a: f32, b: f32| (a - b).abs() < 1.5;
+        assert!(near(half.0 - full.0, -6.0) && near(boost.0 - half.0, 6.0) && near(master.0 - boost.0, -6.0));
+        assert!(two.2 && near(two.0, master.0) && near(one.0 - two.0, -12.0), "two outputs, each with its own volume, under one Master");
+        assert!(muted.0 < -100.0 && moved.1.as_ref() == Some(&other) && moved.3 && !moved.2);
+        crate::walk::request(None);
+        eng.tick().unwrap();
+        assert!(eng.walk.is_none());
+    }
+
+    #[test]
+    fn a_launcher_makes_way_for_a_game_with_its_own_profile() {
+        // 11 and 12 were started by the launcher 10; 20 is another app.
+        let parents = HashMap::from([(10, 1), (11, 10), (12, 11), (20, 1)]);
+        let sorted = |apps: &[(u32, Way)]| { let mut v: Vec<u32> = steps_aside(apps, &parents).into_iter().collect(); v.sort(); v };
+        let aside = |apps: &[(u32, Option<&str>)]| sorted(&apps.iter().map(|(p, own)| (*p, (Some("game"), *own))).collect::<Vec<_>>());
+        assert_eq!(sorted(&[(10, (Some("media"), None)), (11, (Some("game"), None))]), [10], "the game is in another channel");
+        assert!(aside(&[(10, None), (11, None), (20, None)]).is_empty(), "nobody has one: as before, one pipe for both");
+        assert_eq!(aside(&[(10, None), (11, Some("steps")), (20, None)]), [10]);
+        assert_eq!(aside(&[(10, Some("bass")), (11, None)]), [10], "the game sounds like the channel, not like its launcher");
+        assert!(aside(&[(10, Some("steps")), (11, Some("steps"))]).is_empty(), "both the same: one pipe");
+        assert_eq!(aside(&[(10, None), (12, Some("steps"))]), [10], "through a process without sound");
+        assert!(aside(&[(10, None), (20, Some("steps"))]).is_empty(), "not started by it");
     }
 
     #[test]

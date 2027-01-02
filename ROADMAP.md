@@ -4,6 +4,8 @@ open-sonar is a standalone Windows audio mixer that replaces SteelSeries GG Sona
 Arctis Nova 7, and runs Apex keyboards. How it works: `docs/DESIGN.md`. Clients use only the HTTP API in
 `docs/API.md`; breaking changes to it are noted there.
 
+What comes next, with what each feature must do before it counts as done: [docs/PLAN.md](docs/PLAN.md).
+
 ## What people want
 
 SteelSeries has no public list of requests: feedback goes through a button inside GG. So this list was put together
@@ -20,7 +22,7 @@ guess. **Missing yours? [Open an issue](https://github.com/aamarnath1/open-sonar
 | Settings that stay after an update | Have |
 | An exact battery level, on screen too | Have |
 | Control from a Stream Deck or by hotkey | Part: hotkeys and an HTTP API. A Stream Deck plugin: planned |
-| Changing the sound per game by itself | Planned |
+| Changing the sound per game by itself | Have |
 | A richer keyboard screen | Have |
 | On-screen colors that match the keys | Planned: a color calibration |
 | A macro recorder that works | Planned, phase 4 |
@@ -40,7 +42,7 @@ Tried so far on one PC with a USB headset, monitors and a TV.
 - [ ] HDMI: do not cut the first moment of a sound.
 - [ ] Find a device again after a driver update gave it a new id.
 - [ ] Several outputs in order of preference.
-- [ ] Two outputs at once for a channel (headset and TV).
+- [x] Two outputs at once for a channel (headset and TV), each with its own volume, mute and delay.
 
 ## Spatial audio
 
@@ -50,9 +52,9 @@ Tried so far on one PC with a USB headset, monitors and a TV.
       keep their sound, and with 7.1 what is behind you sounds a little duller than what is in front.
 - [ ] Measured heads (HRTF). The [SADIE II](https://www.york.ac.uk/sadie-project/database.html) set has a license that fits.
 - [ ] A version for speakers; it is for headphones today.
-- [ ] A test sound that walks around you.
-- [ ] A left/right balance, and mono for one ear.
-- [ ] Night mode: quiet sounds up, loud ones down.
+- [x] A test sound that walks around you, with a dot on the map.
+- [x] A left/right balance, and mono for one ear.
+- [x] Night mode: quiet sounds up, loud ones down.
 - [ ] Headphone corrections from AutoEq.
 
 ## More devices
@@ -132,9 +134,9 @@ Only two devices were tried here (Arctis Nova 7 Gen 2, Apex Pro TKL Wireless Gen
 - **Gate:** tried by hand on a real MacBook with a keyboard and a headset.
 
 ### Phase 4: bindings, shortcuts and macros
-- [ ] Bind a key or combination to: another key, media, launch an app, a Windows shortcut, a
+- [ ] Built for 0.10, to be tried by hand: bind a key or combination to: another key, media, launch an app, a Windows shortcut, a
       profile, any open-sonar action, or nothing.
-- [ ] More open-sonar actions: ChatMix, master volume and mute, output per channel.
+- [ ] More open-sonar actions: ChatMix, master volume and mute, next preset (built for 0.10); output per channel.
 - [ ] Macros: record, edit delays, text; play once, a number of times, while held, or on/off.
 - **Gate:** each kind works in a normal app and in a full-screen game; quitting open-sonar puts
   every key back.
@@ -162,7 +164,7 @@ From a look at what other apps do and what their users ask for (2026-12-30).
 Sound:
 - [x] Drag the EQ curve instead of ten sliders, with plain names (rumble, warmth, voices, footsteps, sparkle).
 - [ ] Hold to hear the original, at the same loudness.
-- [ ] A sound per game that switches by itself, like keyboard profiles do.
+- [x] A preset per game, whether or not it is in front.
 - [ ] A light when a sound is turned down to avoid clipping.
 - [ ] Import headphone corrections in AutoEq's text format.
 - [ ] Record and replay five seconds of the mic, before and after.
@@ -207,7 +209,7 @@ device for good.
 - [x] Tray notifications: battery low, headset on/off, device missing/back.
 - [x] Media ducking while someone talks in Chat.
 - [x] Mic monitor (hear the processed mic).
-- [x] Headset onboard EQ written from a profile.
+- [ ] Headset onboard EQ written from a profile: written, but untested, and the Nova 7 Gen 2 seems to use another format.
 - [x] Virtual 7.1 for Game through Steam Streaming Speakers set to 7.1.
 
 ## Later

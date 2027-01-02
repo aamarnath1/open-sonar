@@ -30,7 +30,8 @@ DisableWelcomePage=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0.22000
+; Windows 10 2004: the first that can capture the sound of one app.
+MinVersion=10.0.19041
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern dark

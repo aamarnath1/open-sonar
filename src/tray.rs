@@ -193,6 +193,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             WM_QUERYENDSESSION => return LRESULT(1),
             WM_ENDSESSION if wp.0 != 0 => {
                 log!("WM_ENDSESSION: Windows is shutting down or restarting");
+                crate::remap::stop();
                 crate::screen::stop();
                 let (done, wait) = std::sync::mpsc::channel();
                 if ctx.tx.send(Cmd::Quit(done)).is_ok() {

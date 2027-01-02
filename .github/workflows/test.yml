@@ -30,3 +30,14 @@ jobs:
           exit $bad
       - run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
       - run: cargo +stable-x86_64-pc-windows-gnu test --locked
+  # Windows Server 2022 is the closest to Windows 10 that GitHub has.
+  older-windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+      - run: cargo +stable-x86_64-pc-windows-gnu test --locked
+      - run: cargo +stable-x86_64-pc-windows-gnu test --locked this_windows -- --nocapture

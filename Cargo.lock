@@ -15,6 +15,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
+name = "dsp"
+version = "0.1.0"
+dependencies = [
+ "nnnoiseless",
+]
+
+[[package]]
 name = "easyfft"
 version = "0.4.2"
 
@@ -60,9 +67,9 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "open-sonar"
-version = "0.9.1"
+version = "0.10.0"
 dependencies = [
- "nnnoiseless",
+ "dsp",
  "serde",
  "serde_json",
  "tiny_http",

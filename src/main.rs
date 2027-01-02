@@ -11,19 +11,21 @@
 //!                                         name contains <name> (or exact id), or reset to Default
 //!   open-sonar headset                    Nova 7 battery and ChatMix dial (read-only)
 //!   open-sonar gear                       SteelSeries devices that are plugged in (read-only)
+//!   open-sonar test [name]                hands-on tests that send to the keyboard or headset (bench.rs)
 
 #![windows_subsystem = "windows"]
 
 #[macro_use]
 mod log;
 mod audio;
+mod bench;
 mod config;
 mod doctor;
-mod dsp;
 mod duck;
 mod engine;
 mod gear;
 mod headset;
+mod headset_eq;
 mod hid;
 mod hotkeys;
 mod icon;
@@ -34,12 +36,14 @@ mod loopback;
 mod pipe;
 mod policy;
 mod profiles;
+mod remap;
 mod screen;
 mod screen_info;
 mod server;
 mod shortcuts;
 mod sonar_db;
 mod tray;
+mod walk;
 mod watchdog;
 
 use std::collections::HashMap;
@@ -55,12 +59,15 @@ fn main() {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["watchdog", pid] => return watchdog::run(pid.parse().unwrap_or(0)),
         ["restore-pins"] => return watchdog::restore_pins(),
-        ["quit"] => return quit(false),
+        ["quit"] => return quit_or_exit(false),
         ["check"] => return check(),
-        ["quit", "reset"] => return quit(true),
+        ["quit", "reset"] => return quit_or_exit(true),
         _ => {}
     }
     console();
+    if let Some(("test", rest)) = args.split_first().map(|(a, rest)| (a.as_str(), rest)) {
+        std::process::exit(bench::run(rest));
+    }
     if matches!(args.as_slice(), [a] if a == "doctor") {
         return doctor::cli();
     }
@@ -91,9 +98,16 @@ fn check() {
     std::process::exit(1);
 }
 
+fn quit_or_exit(reset: bool) {
+    if !quit(reset) {
+        log!("quit: open-sonar is still running after 10 s");
+        std::process::exit(1);
+    }
+}
+
 /// Quit the open-sonar that is running and wait until its exe can be replaced (used by the installer).
-/// With `reset` every app first goes back to the device it had before open-sonar.
-fn quit(reset: bool) {
+/// With `reset` every app first goes back to the device it had before open-sonar. False: it still runs.
+fn quit(reset: bool) -> bool {
     use std::io::{Read, Write};
     use std::time::Duration;
     let port = config::Config::load().unwrap_or_default().port;
@@ -109,12 +123,11 @@ fn quit(reset: bool) {
     post("quit");
     for _ in 0..100 {
         if audio::process_pids("open-sonar.exe").iter().all(|pid| *pid == std::process::id()) {
-            return;
+            return true;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    log!("quit: open-sonar is still running after 10 s");
-    std::process::exit(1);
+    false
 }
 
 fn serve() {
@@ -158,6 +171,7 @@ fn serve() {
     spawn("gear keys", move || gear::run_keys(st));
     let st = state.clone();
     spawn("keys", move || keys::run(st));
+    remap::init(state.clone(), tx.clone());
     let st = state.clone();
     spawn("saver", move || config::run_saver(st));
     spawn("screen info", screen_info::run);
@@ -169,6 +183,7 @@ fn serve() {
     spawn("duck", move || duck::run(st));
     let st = state.clone();
     tray::run(state, tx, url);
+    remap::stop();
     screen::stop();
     config::flush(&st);
     log!("exit");
@@ -334,6 +349,39 @@ fn run() -> Result<()> {
             None => println!("no Arctis Nova 7 dongle found"),
             Some(h) => h.watch(secs.parse().unwrap_or(30)),
         },
+        ["two-outputs", a, b, rest @ ..] => {
+            // Both devices play the same very quiet hum from one pipe, like a channel on two outputs. Counts gaps.
+            let find = |t: &str| outputs.iter().find(|d| d.name.to_lowercase().contains(&t.to_lowercase())).map(|d| (d.id.clone(), d.name.clone()));
+            let (Some(a), Some(b)) = (find(a), find(b)) else {
+                eprintln!("no such output; see: open-sonar-cli devices");
+                std::process::exit(2);
+            };
+            let minutes: f32 = rest.first().and_then(|m| m.parse().ok()).unwrap_or(120.0);
+            let mut frame = 0u64;
+            let hum = pipe::Source::Made(Box::new(move |out| {
+                out.extend((0..480).flat_map(|i| [1e-4 * ((frame + i) as f64 * 0.02).sin() as f32; 2]));
+                frame = (frame + 480) % 31_415_926;
+                true
+            }));
+            let on = |d: &(String, String)| pipe::Out { device: d.0.clone(), gain: 1.0, delay: 0 };
+            let pipe = pipe::Pipe::start_with(hum, None, profiles::flat(), String::new(), pipe::Options { outs: Some(vec![on(&a), on(&b)]), ..Default::default() });
+            println!("{} and {} for {minutes} minutes. You will not hear it. Unplug one halfway, if you like, and plug it in again.", a.1, b.1);
+            let (start, mut total) = (std::time::Instant::now(), 0);
+            let every = (minutes * 6.0).clamp(5.0, 60.0);
+            while start.elapsed().as_secs_f32() < minutes * 60.0 && pipe.alive() {
+                std::thread::sleep(std::time::Duration::from_secs_f32(every));
+                let stats = pipe.take_stats();
+                let line = [&a, &b].map(|d| match stats.get(&d.0) {
+                    Some(s) if s.high > 0 => {
+                        total += s.gaps;
+                        format!("{} gaps, {}-{} ms in hand{}", s.gaps, s.low.min(s.high) / 48, s.high / 48, if s.opened > 0 { ", opened" } else { "" })
+                    }
+                    _ => "not playing".into(),
+                });
+                println!("{:>5.1} min | {} | {}", start.elapsed().as_secs_f32() / 60.0, line[0], line[1]);
+            }
+            println!("{total} gaps in {:.1} minutes", start.elapsed().as_secs_f32() / 60.0);
+        }
         ["gear"] => gear::print(),
         ["headset"] => match headset::Headset::open() {
             None => println!("no Arctis Nova 7 dongle found"),

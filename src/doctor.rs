@@ -101,7 +101,7 @@ pub fn run(state: &State) -> Value {
 
     if cfg.eq {
         if !snap.eq_available {
-            line(&mut out, "fail", "EQ", format!("on, but {SINK_NAME} is missing (Steam not installed?)"));
+            line(&mut out, "fail", "EQ", format!("on, but {SINK_NAME} is missing (Steam not installed?) or this Windows cannot capture an app"));
         } else {
             let off_sink: Vec<String> = snap
                 .apps

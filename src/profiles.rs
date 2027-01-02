@@ -1,7 +1,7 @@
 //! Sound profiles (per-channel EQ settings), shaped like Sonar's. Stored in
 //! %APPDATA%\open-sonar\profiles.json; filled from Sonar's database on first start.
 
-use crate::dsp::{Band, Filter};
+use dsp::{Band, Filter};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -37,8 +37,8 @@ pub fn save(list: &[Profile]) {
 }
 
 /// No EQ at all (straight pass-through).
-pub fn flat() -> crate::dsp::Eq {
-    crate::dsp::Eq::new(&[], 0.0, crate::loopback::RATE as f32, 2)
+pub fn flat() -> dsp::Eq {
+    dsp::Eq::new(&[], 0.0, crate::loopback::RATE as f32, 2)
 }
 
 /// Every channel without any profile gets a few to start with (a PC that never had SteelSeries GG).
@@ -78,8 +78,8 @@ pub fn add_built_in(list: &mut Vec<Profile>) {
 
 impl Profile {
     /// The EQ this profile describes, ready to run on 48 kHz stereo.
-    pub fn build(&self) -> crate::dsp::Eq {
-        use crate::dsp::{Band, Filter};
+    pub fn build(&self) -> dsp::Eq {
+        use dsp::{Band, Filter};
         let d = self.parsed();
         let mut bands = if self.eq_enabled() { self.bands() } else { Vec::new() };
         // Sonar's bass / treble / voice-clarity macros. Sonar does not document them; these are
@@ -96,7 +96,7 @@ impl Profile {
             }
         }
         let rate = crate::loopback::RATE as f32;
-        let mut eq = crate::dsp::Eq::new(&bands, self.gain(), rate, 2);
+        let mut eq = dsp::Eq::new(&bands, self.gain(), rate, 2);
         // Chat and mic profiles: noise cancelling / reduction (RNNoise, amount = Sonar's value,
         // or full when Sonar's value is 0), noise gate (threshold in dB) and volume stabilizer.
         let state = |k: &str| d[k]["enabled"].as_bool().unwrap_or(false).then(|| d[k]["value"].as_f64().unwrap_or(0.0) as f32);
@@ -201,7 +201,7 @@ impl Profile {
                     f["enabled"] = json!(v);
                 }
                 if let Some(v) = b.get("type").and_then(Value::as_str) {
-                    f["type"] = json!(crate::dsp::Filter::from_sonar(v).sonar_name());
+                    f["type"] = json!(dsp::Filter::from_sonar(v).sonar_name());
                 }
                 if let Some(v) = b.get("frequency").and_then(Value::as_f64) {
                     f["frequency"] = json!(v.clamp(20.0, 20_000.0));

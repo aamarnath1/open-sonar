@@ -1,0 +1,10 @@
+[package]
+name = "dsp"
+version = "0.1.0"
+description = "The sound processing of open-sonar. A crate of its own so that it can be built for speed and the rest for size"
+license = "MIT"
+edition = "2024"
+publish = false
+
+[dependencies]
+nnnoiseless = { version = "0.5.2", default-features = false }

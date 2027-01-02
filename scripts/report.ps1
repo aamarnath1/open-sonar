@@ -14,6 +14,8 @@ $cli = Join-Path $App "open-sonar-cli.exe"
 $exe = Join-Path $App "open-sonar.exe"
 $api = "http://127.0.0.1:47800/api/v1"
 $text = New-Object System.Text.StringBuilder
+# What the tools print is UTF-8. Read as anything else, "Anna's AirPods" with a curly apostrophe keeps its name.
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 function Add-Line([string]$line = "") { [void]$text.AppendLine($line) }
 function Add-Part([string]$title, [scriptblock]$look) {
@@ -109,7 +111,7 @@ Add-Part "Crashes Windows noted (30 days)" {
 }
 Add-Part "Last lines of the log" {
     $log = Join-Path $env:LOCALAPPDATA "open-sonar\open-sonar.log"
-    if (Test-Path $log) { Get-Content $log -Tail 80 }
+    if (Test-Path $log) { Get-Content $log -Tail 80 -Encoding UTF8 }
 }
 
 # The page to send a report on, filled in: GitHub's, or the maker's form for people without an account there.

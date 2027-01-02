@@ -53,12 +53,13 @@ reads these settings. Afterwards it can set them itself:
 - mic volume
 - auto-off timer
 - mic light brightness
-- onboard EQ
 - volume limiter
+- onboard EQ (untested, see below)
 
 Built: My gear › headset (or `PUT /api/v1/headset/settings`).
-open-sonar saves what you set and sends it again each time the headset comes on. Onboard EQ is not
-writable yet.
+open-sonar saves what you set and sends it again each time the headset comes on.
+
+Onboard EQ can be written. On a Nova 7 Gen 2 it is read back and was heard over 2.4 GHz; on the older models nobody has confirmed it yet. If you use the EQ that is stored in the headset, set it in GG before you quit GG.
 
 ## What you lose without Sonar (for now)
 
